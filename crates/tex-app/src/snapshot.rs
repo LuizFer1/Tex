@@ -17,7 +17,7 @@ use tex_platform::LocalTime;
 use crate::favorites::Favorite;
 use crate::history::{day_starts_through, size_parts, when_parts};
 use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
-use crate::results::{Row, file_icon, header_counts, home_rows, readable, short_path};
+use crate::results::{Row, file_icon, header_counts, home_rows, readable, short_path, with_window};
 use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings};
 use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
@@ -108,11 +108,12 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 8] = [
+    let screens: [(&str, Screen); 9] = [
         ("popup-busca", search_screen),
         ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
+        ("popup-janela", window_screen),
         ("historico", history_screen),
         ("historico-acoes", history_actions_screen),
         ("config-geral", settings_screen),
@@ -260,8 +261,14 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 header: true,
                 category: category.index(),
                 count: count as i32,
+                window_cmd: -1,
                 ..Default::default()
             },
+            Row::Window {
+                command,
+                name,
+                hint,
+            } => crate::window_row(*command, name, hint),
             Row::Item {
                 name,
                 folder,
@@ -280,6 +287,7 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 favorite: favorites.contains(&path.as_str()),
                 suggested: suggested.get(index).copied().unwrap_or(false),
                 tag: crate::result_tag(*is_app, path),
+                window_cmd: -1,
                 ..Default::default()
             },
         })
@@ -350,7 +358,7 @@ fn search_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let items = item_paths(&rows);
     let favorite = match &rows[items[3]] {
         Row::Item { path, .. } => path.clone(),
-        Row::Header(_) => String::new(),
+        _ => String::new(),
     };
     popup.set_query("relat".into());
     popup.set_expanded(true);
@@ -437,6 +445,18 @@ fn home_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     ));
     popup.set_selected(item_paths(&rows)[0] as i32);
     footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn window_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    popup.set_query("janela".into());
+    popup.set_expanded(true);
+    popup.set_window_title(crate::window_cmd::cut_title("Visual Studio Code").into());
+    let rows = with_window(Vec::new(), "janela", false, true);
+    popup.set_rows(result_model(&rows, &[], &[]));
+    popup.set_selected(item_paths(&rows)[0] as i32);
     popup_frame(&popup, design)
 }
 

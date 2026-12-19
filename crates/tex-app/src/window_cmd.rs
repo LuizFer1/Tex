@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use tex_platform::Rect;
 
 use crate::cmd_match::{Match, score};
@@ -79,6 +81,65 @@ impl Command {
     pub fn is_display(self) -> bool {
         matches!(self, Command::NextDisplay | Command::PreviousDisplay)
     }
+
+    /// The position in [`ALL`], which is what the popup row carries.
+    pub fn index(self) -> i32 {
+        ALL.iter()
+            .position(|&command| command == self)
+            .map_or(-1, |index| index as i32)
+    }
+
+    pub fn from_index(index: i32) -> Option<Command> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| ALL.get(index).copied())
+    }
+
+    /// The name in the interface language, capitalized, as the row shows it.
+    pub fn title(self, english: bool) -> String {
+        let name = self.names()[usize::from(english)];
+        let mut letters = name.chars();
+        letters.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(letters).collect()
+        })
+    }
+
+    /// The name in the other language, shown beside the title.
+    pub fn hint(self, english: bool) -> &'static str {
+        self.names()[usize::from(!english)]
+    }
+}
+
+/// How many windows `before` remembers.
+pub const MAX_BEFORE: usize = 32;
+
+/// Keeps `frame` as where `window` was before the last command. When the table is full, the
+/// windows that no longer exist go first, then any one entry.
+pub fn remember(
+    before: &mut HashMap<isize, Rect>,
+    window: isize,
+    frame: Rect,
+    alive: impl Fn(isize) -> bool,
+) {
+    if before.len() >= MAX_BEFORE && !before.contains_key(&window) {
+        before.retain(|&other, _| alive(other));
+        if before.len() >= MAX_BEFORE
+            && let Some(&victim) = before.keys().next()
+        {
+            before.remove(&victim);
+        }
+    }
+    before.insert(window, frame);
+}
+
+/// The window's title as the group header shows it: at most 40 characters.
+pub fn cut_title(title: &str) -> String {
+    const LIMIT: usize = 40;
+    if title.chars().count() <= LIMIT {
+        return title.to_owned();
+    }
+    let cut: String = title.chars().take(LIMIT).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// The commands that fit the query, in table order, with whether each matched by its whole name.
@@ -614,5 +675,54 @@ mod tests {
         assert!(Command::NextDisplay.is_display());
         assert!(Command::PreviousDisplay.is_display());
         assert!(!Command::Maximize.is_display());
+    }
+
+    #[test]
+    fn rows_carry_the_position_in_all() {
+        for (position, &command) in ALL.iter().enumerate() {
+            assert_eq!(command.index(), position as i32);
+            assert_eq!(Command::from_index(position as i32), Some(command));
+        }
+        assert_eq!(Command::from_index(-1), None);
+        assert_eq!(Command::from_index(19), None);
+    }
+
+    #[test]
+    fn titles_follow_the_language_and_hints_the_other_one() {
+        assert_eq!(Command::LeftHalf.title(false), "Metade esquerda");
+        assert_eq!(Command::LeftHalf.hint(false), "left half");
+        assert_eq!(Command::NextDisplay.title(false), "Próximo monitor");
+        assert_eq!(Command::LeftThird.title(false), "Terço esquerdo");
+        assert_eq!(Command::LeftHalf.title(true), "Left half");
+        assert_eq!(Command::LeftHalf.hint(true), "metade esquerda");
+    }
+
+    #[test]
+    fn long_titles_are_cut_by_characters() {
+        assert_eq!(cut_title("Visual Studio Code"), "Visual Studio Code");
+        let exact = "é".repeat(40);
+        assert_eq!(cut_title(&exact), exact);
+        let long = "ã".repeat(41);
+        assert_eq!(cut_title(&long), format!("{}…", "ã".repeat(40)));
+    }
+
+    #[test]
+    fn the_before_table_stays_at_its_limit() {
+        let frame = rect(1, 2, 3, 4);
+        let mut before = HashMap::new();
+        for window in 1..=MAX_BEFORE as isize {
+            remember(&mut before, window, frame, |_| true);
+        }
+        assert_eq!(before.len(), MAX_BEFORE);
+        remember(&mut before, 100, rect(5, 6, 7, 8), |window| window != 3);
+        assert_eq!(before.len(), MAX_BEFORE);
+        assert!(!before.contains_key(&3));
+        assert_eq!(before[&100], rect(5, 6, 7, 8));
+        remember(&mut before, 101, frame, |_| true);
+        assert_eq!(before.len(), MAX_BEFORE);
+        assert!(before.contains_key(&101));
+        remember(&mut before, 101, rect(9, 9, 9, 9), |_| true);
+        assert_eq!(before.len(), MAX_BEFORE);
+        assert_eq!(before[&101], rect(9, 9, 9, 9));
     }
 }

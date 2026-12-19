@@ -64,6 +64,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> enter-action;
     in-out property <bool> calculator;
     in-out property <bool> suggestions;
+    in-out property <bool> window-commands;
     in property <[DriveRow]> drives;
     in property <bool> drives-unavailable;
 
@@ -877,6 +878,17 @@ export component SettingsWindow inherits Window {
                                         Toggle {
                                             label: @tr("Calculator in search");
                                             checked <=> root.calculator;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Window commands");
+                                        description: @tr("Type left half, maximize… to arrange the window that was in front.");
+                                        Toggle {
+                                            label: @tr("Window commands");
+                                            checked <=> root.window-commands;
                                             toggled => {
                                                 root.edited();
                                             }

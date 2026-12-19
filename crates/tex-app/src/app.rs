@@ -1,11 +1,12 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use global_hotkey::GlobalHotKeyManager;
 use global_hotkey::hotkey::HotKey;
 use slint::language::ColorScheme;
-use tex_platform::{WinKeyHook, system_uses_dark_theme, user_language};
+use tex_platform::{Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language};
 
 use crate::clipboard_client::ClientSettings;
 use crate::favorites::{self, Favorites, Shown};
@@ -27,6 +28,10 @@ pub struct AppState {
     pub capture_error: String,
     pub paste_target: isize,
     pub previous_foreground: isize,
+    /// The window the popup's window commands act on, read when the popup opens.
+    pub window_target: Option<(isize, WindowInfo)>,
+    /// Where each window was before the last command, for "restore".
+    pub window_before: HashMap<isize, Rect>,
     pub theme_preview: Option<Theme>,
     pub mask_mode: bool,
     pub mask_clips: Vec<String>,
@@ -89,6 +94,8 @@ impl AppState {
             capture_error: String::new(),
             paste_target: 0,
             previous_foreground: 0,
+            window_target: None,
+            window_before: HashMap::new(),
             theme_preview: None,
             mask_mode: false,
             mask_clips: Vec::new(),

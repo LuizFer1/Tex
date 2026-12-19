@@ -3,7 +3,6 @@
 mod actions;
 mod app;
 mod clipboard_client;
-#[allow(dead_code)]
 mod cmd_match;
 mod favorites;
 mod frame;
@@ -33,7 +32,6 @@ mod tools;
 mod update;
 mod update_client;
 mod usage;
-#[allow(dead_code)]
 mod window_cmd;
 
 use std::cell::RefCell;
@@ -65,6 +63,7 @@ use tex_platform::{
     primary_work_area, restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window,
     take_foreground, work_area_under_cursor, write_image, write_text,
 };
+use tex_platform::{maximize_window, monitors, place_window, restore_window, window_info};
 
 use crate::app::{AppState, HotkeyError, with_app};
 use crate::clipboard_client::{
@@ -80,7 +79,7 @@ use crate::random::OsRandom;
 use crate::results::{
     Row, Selection, age, build_rows, file_icon, group_digits, header_counts, home_rows,
     nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
-    step_with_answer, suggested_flags, wants_icon, with_favorites,
+    step_with_answer, suggested_flags, wants_icon, window_available, with_favorites, with_window,
 };
 use crate::search_client::{Command, Event, Latest, SearchClient};
 use crate::settings::{
@@ -1692,6 +1691,7 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_include_hidden(search.include_hidden);
     window.set_calculator(search.calculator);
     window.set_suggestions(search.suggestions);
+    window.set_window_commands(search.window_commands);
     window.set_include_system(search.include_system);
     window.set_show_apps(search.show_apps);
     window.set_show_files(search.show_files);
@@ -1813,6 +1813,7 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
     search.include_hidden = window.get_include_hidden();
     search.calculator = window.get_calculator();
     search.suggestions = window.get_suggestions();
+    search.window_commands = window.get_window_commands();
     search.include_system = window.get_include_system();
     search.show_apps = window.get_show_apps();
     search.show_files = window.get_show_files();
@@ -2215,7 +2216,20 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
     } else {
         foreground_window()
     };
-    with_app(|app| app.previous_foreground = previous);
+    let target = with_app(|app| app.settings.search.window_commands)
+        .then(|| window_info(previous))
+        .flatten();
+    popup.set_window_title(
+        target
+            .as_ref()
+            .map(|info| window_cmd::cut_title(&info.title))
+            .unwrap_or_default()
+            .into(),
+    );
+    with_app(|app| {
+        app.previous_foreground = previous;
+        app.window_target = target.map(|info| (previous, info));
+    });
     if popup.show().is_err() {
         return;
     }
@@ -2489,7 +2503,10 @@ fn toggle_favorite(popup: &Popup, index: i32) {
         return;
     };
     let rows = popup.get_rows();
-    let Some(mut row) = rows.row_data(index).filter(|row| !row.header) else {
+    let Some(mut row) = rows
+        .row_data(index)
+        .filter(|row| !row.header && row.window_cmd < 0)
+    else {
         return;
     };
     let favorite = Favorite {
@@ -3020,6 +3037,7 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             );
             let favorites: Vec<&Favorite> = favorites.iter().collect();
             let rows = with_favorites(build_rows(&hits, &store_apps), &favorites, &store_apps);
+            let rows = window_rows(rows, &popup.get_query(), filter);
             let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
             let selected = step_selection(&is_item, None, 1);
             let model = result_model(&rows);
@@ -3055,8 +3073,14 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
         Event::Unavailable => {
             if let Some(popup) = popup {
                 if !popup.get_mask_mode() {
-                    popup.set_rows(ModelRc::default());
-                    popup.set_selected(-1);
+                    let rows = window_rows(Vec::new(), &popup.get_query(), current_filter(&popup));
+                    let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
+                    popup.set_rows(result_model(&rows));
+                    popup.set_selected(if popup.get_answer_selected() {
+                        -1
+                    } else {
+                        step_selection(&is_item, None, 1).map_or(-1, |index| index as i32)
+                    });
                 }
                 popup.set_service_unavailable(true);
                 popup.set_searching(false);
@@ -3100,14 +3124,52 @@ fn result_tag(is_app: bool, path: &str) -> i32 {
     }
 }
 
+/// The popup row of a window command: its names and the part of the work area it takes.
+fn window_row(command: window_cmd::Command, name: &str, hint: &str) -> ResultRow {
+    let (fx, fy, fw, fh) = window_cmd::fractions(command);
+    ResultRow {
+        title: name.into(),
+        short_folder: hint.into(),
+        tag: 3,
+        window_cmd: command.index(),
+        fx,
+        fy,
+        fw,
+        fh,
+        ..Default::default()
+    }
+}
+
+/// The rows of a search plus the window commands the query asks for, when they are available.
+fn window_rows(rows: Vec<Row>, query: &str, filter: Filter) -> Vec<Row> {
+    let (available, english) = with_app(|app| {
+        (
+            window_available(
+                app.settings.search.window_commands,
+                filter == Filter::All,
+                app.window_target.is_some(),
+                false,
+            ),
+            english(&app.settings),
+        )
+    });
+    with_window(rows, query, english, available)
+}
+
 fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
     match row {
         Row::Header(category) => ResultRow {
             header: true,
             category: category.index(),
             count: count as i32,
+            window_cmd: -1,
             ..Default::default()
         },
+        Row::Window {
+            command,
+            name,
+            hint,
+        } => window_row(*command, name, hint),
         Row::Item {
             name,
             folder,
@@ -3128,6 +3190,7 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
                 file_icon: file_icon(name).index(),
                 favorite: with_app(|app| app.favorites.contains(path)),
                 tag: result_tag(*is_app, path),
+                window_cmd: -1,
                 ..Default::default()
             };
             if wants_icon(path, *is_dir, *is_app) {
@@ -3149,9 +3212,83 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
     }
 }
 
+/// Runs `command` on `window`. `true` when it was applied (or there was nothing to restore), `false`
+/// when the window is gone or Windows refused. Where the window was is kept only after a success.
+fn run_window_command(window: isize, command: window_cmd::Command) -> bool {
+    use window_cmd::Command;
+    let Some(info) = window_info(window) else {
+        return false;
+    };
+    let area = info.area.rect();
+    let applied = match command {
+        Command::Maximize => maximize_window(window),
+        Command::Restore => {
+            if info.maximized || info.minimized {
+                return restore_window(window);
+            }
+            let saved = with_app(|app| app.window_before.get(&window).copied());
+            return saved.is_none_or(|frame| place_window(window, frame));
+        }
+        _ if command.is_display() => {
+            let areas: Vec<_> = monitors().iter().map(|monitor| monitor.rect()).collect();
+            let step = if command == Command::NextDisplay {
+                1
+            } else {
+                -1
+            };
+            let Some(from) = areas.iter().position(|other| *other == area) else {
+                return false;
+            };
+            let to = window_cmd::neighbor(&areas, from, step);
+            let frame = window_cmd::on_display(info.frame, areas[from], areas[to]);
+            let placed = place_window(window, frame);
+            if placed && info.maximized {
+                maximize_window(window);
+            }
+            placed
+        }
+        _ => window_cmd::target(command, area, info.frame)
+            .is_some_and(|frame| place_window(window, frame)),
+    };
+    if applied {
+        with_app(|app| {
+            if info.maximized {
+                app.window_before.remove(&window);
+            } else {
+                window_cmd::remember(&mut app.window_before, window, info.frame, |other| {
+                    window_info(other).is_some()
+                });
+            }
+        });
+    }
+    applied
+}
+
+/// Enter, a double click or the panel on a window command: applies it to the window that was in
+/// front and closes the popup, which gives the focus back to it. On failure the popup stays open.
+fn apply_window(popup: &Popup, index: i32) {
+    let Some(command) =
+        row_at_index(popup, index).and_then(|row| window_cmd::Command::from_index(row.window_cmd))
+    else {
+        return;
+    };
+    let target = with_app(|app| app.window_target.as_ref().map(|(window, _)| *window));
+    if target.is_some_and(|window| run_window_command(window, command)) {
+        close_popup(popup);
+    } else {
+        popup.invoke_show_toast(2);
+    }
+}
+
 /// Opens the row, or shows it in its folder. `alternate` (Ctrl+Enter) does the action the
 /// Enter key setting does not.
 fn activate(popup: &Popup, index: i32, alternate: bool) {
+    if row_at_index(popup, index).is_some_and(|row| row.window_cmd >= 0) {
+        if !alternate {
+            apply_window(popup, index);
+        }
+        return;
+    }
     let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
     open_row(popup, index, alternate != reveal_by_default);
 }
@@ -3164,7 +3301,7 @@ fn open_row(popup: &Popup, index: i32, reveal: bool) {
     else {
         return;
     };
-    if row.header {
+    if row.header || row.window_cmd >= 0 {
         return;
     }
     let reveal = reveal && !store::is_store_path(&row.path);
@@ -3202,7 +3339,8 @@ fn read_row(popup: &Popup, windows: &Windows, index: i32) {
 
 /// Ctrl+Shift+C or the panel: copies the full path and keeps the popup open.
 fn copy_path(popup: &Popup, index: i32) {
-    let Some(row) = row_at_index(popup, index).filter(|row| !row.store) else {
+    let Some(row) = row_at_index(popup, index).filter(|row| !row.store && row.window_cmd < 0)
+    else {
         return;
     };
     if write_text(&row.path).is_ok() {
@@ -3212,7 +3350,8 @@ fn copy_path(popup: &Popup, index: i32) {
 
 /// The panel's "Copy name": the file name with its extension, or the title when the path has none.
 fn copy_name(popup: &Popup, index: i32) {
-    let Some(row) = row_at_index(popup, index).filter(|row| !row.store) else {
+    let Some(row) = row_at_index(popup, index).filter(|row| !row.store && row.window_cmd < 0)
+    else {
         return;
     };
     let name = std::path::Path::new(row.path.as_str())
@@ -3289,6 +3428,7 @@ fn open_actions(popup: &Popup) {
         readable: row.readable,
         favorite: row.favorite,
         suggested: row.suggested,
+        window_cmd: row.window_cmd >= 0,
         ..Default::default()
     };
     let reveal_first = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
@@ -3349,6 +3489,7 @@ fn run_action(popup: &Popup, windows: &Windows, index: i32) {
         Some(actions::Action::CopyName) => copy_name(popup, selected),
         Some(actions::Action::ToggleFavorite) => toggle_favorite(popup, selected),
         Some(actions::Action::RemoveSuggestion) => remove_suggestion(popup, selected),
+        Some(actions::Action::Apply) => apply_window(popup, selected),
         _ => {}
     }
 }

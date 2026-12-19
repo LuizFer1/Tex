@@ -5,6 +5,7 @@ use crate::history::days_since_epoch;
 
 use crate::favorites::Favorite;
 use crate::store::display_name;
+use crate::window_cmd;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -13,6 +14,7 @@ pub enum Category {
     Files,
     Favorites,
     Suggestions,
+    Window,
 }
 
 impl Category {
@@ -23,6 +25,7 @@ impl Category {
             Category::Files => 2,
             Category::Favorites => 3,
             Category::Suggestions => 4,
+            Category::Window => 5,
         }
     }
 }
@@ -37,12 +40,61 @@ pub enum Row {
         is_dir: bool,
         is_app: bool,
     },
+    /// A window command: its title in the interface language and the name in the other one.
+    Window {
+        command: window_cmd::Command,
+        name: String,
+        hint: String,
+    },
 }
 
 impl Row {
     pub fn is_item(&self) -> bool {
-        matches!(self, Row::Item { .. })
+        !matches!(self, Row::Header(_))
     }
+}
+
+/// Whether the window commands may show: the setting is on, the All tab is open, a window was in
+/// front when the popup opened and the query is not a mask or generator command.
+pub fn window_available(
+    enabled: bool,
+    all_tab: bool,
+    has_target: bool,
+    command_mode: bool,
+) -> bool {
+    enabled && all_tab && has_target && !command_mode
+}
+
+/// Adds the window commands that fit `query` to `rows` (the rows are not counted in the search
+/// limit). With any command matched by its whole name, or the keyword, the group goes on top,
+/// those commands first; otherwise it goes after the favorites and apps, before folders and files.
+pub fn with_window(rows: Vec<Row>, query: &str, english: bool, available: bool) -> Vec<Row> {
+    let mut found = if available {
+        window_cmd::matching(query)
+    } else {
+        Vec::new()
+    };
+    if found.is_empty() {
+        return rows;
+    }
+    found.sort_by_key(|(_, matched)| !matched.full);
+    let on_top = found[0].1.full;
+    let mut group = vec![Row::Header(Category::Window)];
+    group.extend(found.into_iter().map(|(command, _)| Row::Window {
+        command,
+        name: command.title(english),
+        hint: command.hint(english).to_owned(),
+    }));
+    let at = if on_top {
+        0
+    } else {
+        rows.iter()
+            .position(|row| matches!(row, Row::Header(Category::Folders | Category::Files)))
+            .unwrap_or(rows.len())
+    };
+    let mut out = rows;
+    out.splice(at..at, group);
+    out
 }
 
 /// Groups hits under apps, folders and files, keeping the service's order inside each group.
@@ -134,6 +186,7 @@ pub fn suggested_flags(rows: &[Row]) -> Vec<bool> {
                 false
             }
             Row::Item { .. } => inside,
+            Row::Window { .. } => false,
         })
         .collect()
 }
@@ -392,7 +445,7 @@ pub fn header_counts(rows: &[Row]) -> Vec<usize> {
                 .iter()
                 .take_while(|row| row.is_item())
                 .count(),
-            Row::Item { .. } => 0,
+            Row::Item { .. } | Row::Window { .. } => 0,
         })
         .collect()
 }
@@ -827,7 +880,7 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 Row::Header(category) => format!("#{}", category.index()),
-                Row::Item { name, .. } => name.clone(),
+                Row::Item { name, .. } | Row::Window { name, .. } => name.clone(),
             })
             .collect()
     }
@@ -974,5 +1027,154 @@ mod tests {
     #[test]
     fn group_digits_handles_totals_above_u32() {
         assert_eq!(group_digits(4_500_000_000, '.'), "4.500.000.000");
+    }
+
+    fn found() -> Vec<Row> {
+        let app = Hit {
+            path: r"C:\Menu\Visual Studio Code.lnk".into(),
+            is_dir: false,
+            is_app: true,
+        };
+        build_rows(
+            &[
+                app,
+                hit(r"C:\Projetos\code", true),
+                hit(r"C:\notes.code", false),
+            ],
+            &[],
+        )
+    }
+
+    fn window_commands(rows: &[Row]) -> Vec<window_cmd::Command> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Window { command, .. } => Some(*command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn headers(rows: &[Row]) -> Vec<Category> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Header(category) => Some(*category),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_keyword_puts_every_command_on_top() {
+        let rows = with_window(found(), "janela", false, true);
+        assert_eq!(rows[0], Row::Header(Category::Window));
+        assert_eq!(window_commands(&rows), window_cmd::ALL);
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Window,
+                Category::Apps,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 19 + 3);
+    }
+
+    #[test]
+    fn a_whole_name_goes_on_top_and_first() {
+        let rows = with_window(found(), "center", true, true);
+        assert_eq!(headers(&rows)[0], Category::Window);
+        assert_eq!(
+            window_commands(&rows),
+            [
+                window_cmd::Command::Center,
+                window_cmd::Command::CenterThird
+            ]
+        );
+        let rows = with_window(found(), "metade esquerda", false, true);
+        assert_eq!(headers(&rows)[0], Category::Window);
+        assert_eq!(window_commands(&rows), [window_cmd::Command::LeftHalf]);
+    }
+
+    #[test]
+    fn a_partial_name_goes_after_the_apps_and_before_folders() {
+        let rows = with_window(found(), "max", true, true);
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::Window,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(
+            window_commands(&rows),
+            [
+                window_cmd::Command::Maximize,
+                window_cmd::Command::AlmostMaximize
+            ]
+        );
+        let rows = with_window(found(), "left", true, true);
+        assert_eq!(headers(&rows)[1], Category::Window);
+        assert_eq!(window_commands(&rows).len(), 5);
+    }
+
+    #[test]
+    fn a_partial_name_without_folders_or_files_goes_last() {
+        let apps = build_rows(
+            &[Hit {
+                path: r"C:\Menu\Maxi.lnk".into(),
+                is_dir: false,
+                is_app: true,
+            }],
+            &[],
+        );
+        let rows = with_window(apps, "max", false, true);
+        assert_eq!(headers(&rows), [Category::Apps, Category::Window]);
+        let rows = with_window(Vec::new(), "max", false, true);
+        assert_eq!(headers(&rows), [Category::Window]);
+    }
+
+    #[test]
+    fn the_other_rows_are_left_as_they_were() {
+        let before = found();
+        for query in ["janela", "max", "relatorio"] {
+            let rows = with_window(before.clone(), query, false, true);
+            let others: Vec<Row> = rows
+                .into_iter()
+                .filter(|row| !matches!(row, Row::Window { .. } | Row::Header(Category::Window)))
+                .collect();
+            assert_eq!(others, before);
+        }
+    }
+
+    #[test]
+    fn nothing_is_added_when_unavailable_or_nothing_matches() {
+        assert_eq!(with_window(found(), "janela", false, false), found());
+        assert_eq!(with_window(found(), "relatorio", false, true), found());
+        assert_eq!(with_window(found(), "ma", false, true), found());
+        assert_eq!(with_window(found(), r"c:\max", false, true), found());
+    }
+
+    #[test]
+    fn the_window_group_counts_its_own_rows() {
+        let rows = with_window(found(), "left", false, true);
+        let counts = header_counts(&rows);
+        let header = rows
+            .iter()
+            .position(|row| *row == Row::Header(Category::Window))
+            .unwrap();
+        assert_eq!(counts[header], 5);
+        assert_eq!(Category::Window.index(), 5);
+    }
+
+    #[test]
+    fn the_commands_need_every_condition() {
+        assert!(window_available(true, true, true, false));
+        assert!(!window_available(false, true, true, false));
+        assert!(!window_available(true, false, true, false));
+        assert!(!window_available(true, true, false, false));
+        assert!(!window_available(true, true, true, true));
     }
 }

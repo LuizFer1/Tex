@@ -201,7 +201,7 @@ mod tests {
             .iter()
             .filter_map(|row| match row {
                 crate::results::Row::Item { name, .. } => Some(name.as_str()),
-                crate::results::Row::Header(_) => None,
+                _ => None,
             })
             .collect();
         assert_eq!(names, ["Microsoft Edge", "edgewallpaper64.exe"]);

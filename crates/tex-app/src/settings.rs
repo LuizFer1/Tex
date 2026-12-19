@@ -60,6 +60,7 @@ pub struct Search {
     pub enter_action: EnterAction,
     pub calculator: bool,
     pub suggestions: bool,
+    pub window_commands: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -183,6 +184,7 @@ impl Default for Search {
             enter_action: EnterAction::Open,
             calculator: true,
             suggestions: true,
+            window_commands: true,
         }
     }
 }
@@ -326,6 +328,7 @@ impl Settings {
                 enter_action: field(search, "enter_action").unwrap_or(s.enter_action),
                 calculator: field(search, "calculator").unwrap_or(s.calculator),
                 suggestions: field(search, "suggestions").unwrap_or(s.suggestions),
+                window_commands: field(search, "window_commands").unwrap_or(s.window_commands),
             },
             clipboard: Clipboard {
                 hotkey: field(clipboard, "hotkey").unwrap_or(c.hotkey),
@@ -727,6 +730,22 @@ calculator = false
         )
         .unwrap();
         assert!(!settings.search.calculator);
+    }
+
+    #[test]
+    fn window_commands_are_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().search.window_commands);
+        assert!(
+            Settings::from_toml("[search]\ncalculator = false\n")
+                .unwrap()
+                .search
+                .window_commands
+        );
+        assert!(Settings::from_toml("").unwrap().search.window_commands);
+        let settings = Settings::from_toml("[search]\nwindow_commands = false\n").unwrap();
+        assert!(!settings.search.window_commands);
+        let saved = Settings::from_toml(&settings.to_toml()).unwrap();
+        assert!(!saved.search.window_commands);
     }
 
     #[test]

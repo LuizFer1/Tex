@@ -1241,3 +1241,18 @@ msgstr "ontem"
 
 msgid "{0} days"
 msgstr "{0} dias"
+
+msgid "Window · {0}"
+msgstr "Janela · {0}"
+
+msgid "Window"
+msgstr "Janela"
+
+msgid "Could not move this window"
+msgstr "Não foi possível mover esta janela"
+
+msgid "Window commands"
+msgstr "Comandos de janela"
+
+msgid "Type left half, maximize… to arrange the window that was in front."
+msgstr "Digite metade esquerda, maximizar… para arrumar a janela que estava na frente."
