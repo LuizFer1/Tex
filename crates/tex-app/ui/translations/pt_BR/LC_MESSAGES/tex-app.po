@@ -1205,3 +1205,51 @@ msgstr "Arquivos, apps, contas e janelas num lugar só."
 
 msgid "generate cpf · clean · 15% of 320 · left half"
 msgstr "gerar cpf · limpar · 15% de 320 · metade esquerda"
+
+msgid "Open as administrator"
+msgstr "Abrir como administrador"
+
+msgid "Read"
+msgstr "Ler"
+
+msgid "Copy path"
+msgstr "Copiar caminho"
+
+msgid "Copy name"
+msgstr "Copiar nome"
+
+msgid "Remove suggestion"
+msgstr "Remover sugestão"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Run"
+msgstr "Executar"
+
+msgid "Paste"
+msgstr "Colar"
+
+msgid "Actions"
+msgstr "Ações"
+
+msgid "no matching action"
+msgstr "nenhuma ação encontrada"
+
+msgid "search actions"
+msgstr "buscar ações"
+
+msgid "File"
+msgstr "Arquivo"
+
+msgid "App"
+msgstr "App"
+
+msgid "Folder"
+msgstr "Pasta"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "Path copied"
+msgstr "Caminho copiado"

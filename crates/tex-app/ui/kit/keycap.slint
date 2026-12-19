@@ -1,5 +1,5 @@
 import { Tokens } from "../theme.slint";
-import { Icon } from "icon.slint";
+import { Icon, Icons } from "icon.slint";
 
 export component Keycap inherits Rectangle {
     in property <string> text;
@@ -52,6 +52,23 @@ export component Keycap inherits Rectangle {
             color: root.small ? Tokens.ink-2 : Tokens.ink;
             vertical-alignment: center;
             horizontal-alignment: center;
+        }
+    }
+}
+
+/// A row of small keycaps; the key "↵" is drawn as the enter icon.
+export component KeyList inherits VerticalLayout {
+    in property <[string]> keys;
+
+    alignment: center;
+
+    HorizontalLayout {
+        spacing: 3px;
+        for key in root.keys: Keycap {
+            small: true;
+            text: key;
+            has-icon: key == "↵";
+            icon: Icons.enter;
         }
     }
 }

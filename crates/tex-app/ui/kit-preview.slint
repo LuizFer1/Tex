@@ -1,0 +1,94 @@
+import { Tokens } from "theme.slint";
+import { ActionBar, ActionPanel, PanelRow, ActionLabels, SelectionRing } from "kit/kit.slint";
+
+/// The action bar and the Ctrl+K panel on their own, drawn by `--snapshot` (debug builds) as the
+/// `kit-acoes` screen. The app never shows it.
+export component KitPreview inherits Window {
+    in property <ColorScheme> scheme;
+
+    width: 700px;
+    height: 594px;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
+    default-font-family: Tokens.ui-font;
+
+    property <[string]> names: ["Relatório Gerencial", "relatorio-vendas-2026.xlsx", "Relatório Anual 2025.pdf", "relatorio_mensal.docx", "Relatórios", "relatos.txt"];
+    property <[PanelRow]> panel-rows: [
+        { label: ActionLabels.labels[0], keys: ActionLabels.keys(0, false), separator-before: false },
+        { label: ActionLabels.labels[1], keys: ActionLabels.keys(1, false), separator-before: false },
+        { label: ActionLabels.labels[2], keys: ActionLabels.keys(2, false), separator-before: false },
+        { label: ActionLabels.labels[3], keys: ActionLabels.keys(3, false), separator-before: false },
+        { label: ActionLabels.labels[4], keys: ActionLabels.keys(4, false), separator-before: true },
+        { label: ActionLabels.labels[5], keys: ActionLabels.keys(5, false), separator-before: false },
+        { label: ActionLabels.labels[6], keys: ActionLabels.keys(6, false), separator-before: false },
+    ];
+
+    VerticalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            Rectangle {
+                height: 372px;
+                VerticalLayout {
+                    padding-top: 8px;
+                    for name[index] in root.names: Rectangle {
+                        height: 38px;
+                        Rectangle {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            border-radius: Tokens.radius-card;
+                            background: index == 1 ? Tokens.selection : transparent;
+                            if index == 1: SelectionRing { }
+                            Text {
+                                x: 14px;
+                                text: name;
+                                font-size: Tokens.size-result;
+                                font-weight: Tokens.weight-result;
+                                color: index == 1 ? Tokens.selected-ink : Tokens.ink;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                ActionPanel {
+                    title: "relatorio-vendas-2026.xlsx";
+                    rows: root.panel-rows;
+                }
+            }
+            ActionBar {
+                context: @tr("File");
+                primary-label: @tr("Open");
+                primary-keys: ["↵"];
+                has-panel: true;
+                panel-open: true;
+            }
+        }
+        VerticalLayout {
+            ActionBar {
+                context: @tr("App");
+                status: "C: D: · 1.482.903";
+                primary-label: @tr("Open");
+                primary-keys: ["↵"];
+                has-panel: true;
+            }
+            ActionBar {
+                context: @tr("File");
+                status: @tr("indexing {0}", "C:");
+                status-kind: 1;
+                primary-label: @tr("Show in folder");
+                primary-keys: ["↵"];
+                has-panel: true;
+            }
+            ActionBar {
+                context: @tr("Folder");
+                toast: @tr("Path copied");
+                primary-label: @tr("Open");
+                primary-keys: ["↵"];
+                has-panel: true;
+            }
+            ActionBar {
+                context: @tr("Result");
+                primary-label: @tr("Copy");
+                primary-keys: ["↵"];
+            }
+        }
+    }
+}

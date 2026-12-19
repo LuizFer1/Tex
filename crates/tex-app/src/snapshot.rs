@@ -22,8 +22,8 @@ use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings
 use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
-    Artwork, HistoryRow, HistoryWindow, MaskCard, MaskRow, Popup, ResultRow, SettingsWindow,
-    Tokens, app, mask_cmd,
+    Artwork, HistoryRow, HistoryWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
+    SettingsWindow, Tokens, app, mask_cmd,
 };
 
 const HISTORY_HEIGHT: f32 = 618.0;
@@ -108,12 +108,13 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 5] = [
+    let screens: [(&str, Screen); 6] = [
         ("popup-busca", search_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
         ("historico", history_screen),
         ("config-geral", settings_screen),
+        ("kit-acoes", kit_screen),
     ];
     for design in theme::DESIGNS {
         for dark in [false, true] {
@@ -569,6 +570,12 @@ fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>>
     crate::fill_masks(&window, &settings);
     crate::fill_generators(&window, &settings);
     render(&window, || (SETTINGS_WIDTH, SETTINGS_HEIGHT), None)
+}
+
+fn kit_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let preview = KitPreview::new()?;
+    themed!(preview, design, dark);
+    render(&preview, || (700.0, 594.0), None)
 }
 
 #[cfg(test)]
