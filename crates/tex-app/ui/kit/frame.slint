@@ -4,9 +4,17 @@ export component SignatureTab inherits Rectangle {
     in property <string> text;
     height: 26px;
     horizontal-stretch: 0;
-    background: Tokens.action;
-    border-top-left-radius: Tokens.radius-tab;
-    border-top-right-radius: Tokens.radius-tab;
+    background: Tokens.glass ? @linear-gradient(180deg, Tokens.tab-top 0%, Tokens.tab-bottom 100%) : Tokens.action;
+    border-top-left-radius: Tokens.glass ? 0px : Tokens.radius-tab;
+    border-top-right-radius: Tokens.glass ? 0px : Tokens.radius-tab;
+
+    if Tokens.glass: Rectangle {
+        x: Tokens.radius-tab;
+        y: 0px;
+        width: parent.width - 2 * Tokens.radius-tab;
+        height: 1px;
+        background: Tokens.shine;
+    }
 
     HorizontalLayout {
         padding-left: 6px;
@@ -52,19 +60,44 @@ export component TabbedFrame inherits Rectangle {
                 text: root.title;
             }
         }
-        Rectangle {
+        body := Rectangle {
+            property <length> radius: Tokens.glass ? Tokens.radius-window : Tokens.radius-tab;
+
             vertical-stretch: 1;
-            background: Tokens.paper;
-            border-width: Tokens.border-control;
+            background: Tokens.glass ? transparent : Tokens.paper;
+            border-width: Tokens.glass ? 0px : Tokens.border-control;
             border-color: Tokens.action;
             border-top-left-radius: 0px;
-            border-top-right-radius: Tokens.radius-tab;
-            border-bottom-left-radius: Tokens.radius-tab;
-            border-bottom-right-radius: Tokens.radius-tab;
+            border-top-right-radius: self.radius;
+            border-bottom-left-radius: self.radius;
+            border-bottom-right-radius: self.radius;
             clip: true;
+
+            if Tokens.glass: Rectangle {
+                x: Tokens.border-control;
+                y: Tokens.border-control;
+                width: parent.width - 2 * Tokens.border-control;
+                height: 70px;
+                background: @linear-gradient(180deg, Tokens.gloss 0%, transparent 100%);
+            }
+            if Tokens.glass: Rectangle {
+                x: body.radius;
+                y: Tokens.border-control;
+                width: parent.width - 2 * body.radius;
+                height: 1px;
+                background: Tokens.shine;
+            }
             VerticalLayout {
                 padding: Tokens.border-control;
                 @children
+            }
+            if Tokens.glass: Rectangle {
+                border-width: Tokens.border-control;
+                border-color: Tokens.window-border;
+                border-top-left-radius: 0px;
+                border-top-right-radius: body.radius;
+                border-bottom-left-radius: body.radius;
+                border-bottom-right-radius: body.radius;
             }
         }
     }
@@ -85,7 +118,7 @@ export component Footer inherits Rectangle {
     }
 
     height: 33px;
-    background: Tokens.paper-2;
+    background: @linear-gradient(180deg, Tokens.footer-top 0%, Tokens.footer-bottom 100%);
 
     Rectangle {
         y: 0px;
