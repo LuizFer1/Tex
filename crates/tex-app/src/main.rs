@@ -2998,6 +2998,15 @@ fn drive_row(volume: &VolumeStatus, separator: char) -> DriveRow {
     row
 }
 
+/// The tag shown on a row: 0 none, 1 App, 2 Store.
+fn result_tag(is_app: bool, path: &str) -> i32 {
+    match (is_app, store::is_store_path(path)) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
+}
+
 fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
     match row {
         Row::Header(category) => ResultRow {
@@ -3025,6 +3034,7 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
                 readable: readable(name, *is_dir, *is_app, viewer_exts),
                 file_icon: file_icon(name).index(),
                 favorite: with_app(|app| app.favorites.contains(path)),
+                tag: result_tag(*is_app, path),
                 ..Default::default()
             };
             if wants_icon(path, *is_dir, *is_app) {

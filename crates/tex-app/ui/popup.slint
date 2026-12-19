@@ -1,4 +1,5 @@
 import { Tokens } from "theme.slint";
+import { HistoryText } from "history.slint";
 import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing } from "kit/kit.slint";
 
 export struct ResultRow {
@@ -18,6 +19,11 @@ export struct ResultRow {
     count: int,
     favorite: bool,
     suggested: bool,
+    // 0 none, 1 now, 2 minutes, 3 hours, 4 yesterday, 5 days, 6 month * 100 + day, 7 year * 100 + month
+    age-kind: int,
+    age-value: int,
+    // 0 none, 1 App, 2 Store
+    tag: int,
 }
 
 export struct CalcAnswer {
@@ -378,6 +384,8 @@ component ResultItem inherits Rectangle {
 
     property <string> group-title: root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
     property <color> type-color: root.item.is-app ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
+    property <int> age-value: root.item.age-value;
+    property <string> age-text: root.item.age-kind == 1 ? @tr("now") : root.item.age-kind == 2 ? @tr("{0} min ago", root.age-value) : root.item.age-kind == 3 ? @tr("{0} h ago", root.age-value) : root.item.age-kind == 4 ? @tr("yesterday") : root.item.age-kind == 5 ? @tr("{0} days", root.age-value) : root.item.age-kind == 6 ? Math.mod(root.age-value, 100) + " " + HistoryText.month(Math.floor(root.age-value / 100)) : root.item.age-kind == 7 ? HistoryText.month(Math.mod(root.age-value, 100)) + " " + Math.floor(root.age-value / 100) : "";
 
     if root.item.header && Tokens.glass: GlassGroupHeader {
         title: root.group-title;
@@ -408,85 +416,6 @@ component ResultItem inherits Rectangle {
         }
     }
 
-    if !root.item.header: Rectangle {
-        x: 8px;
-        width: parent.width - 16px;
-        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-        background: root.selected ? Tokens.selection : transparent;
-        if root.selected: SelectionRing {}
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 12px;
-            Rectangle {
-                width: Tokens.glass ? 26px : 20px;
-                if Tokens.glass: Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    border-radius: 8px;
-                    background: root.type-color.transparentize(0.9);
-                    border-width: Tokens.border-control;
-                    border-color: root.type-color.transparentize(0.75);
-                }
-                if root.item.has-icon: Image {
-                    width: 17px;
-                    height: 17px;
-                    source: root.item.icon;
-                    image-fit: contain;
-                }
-                if !root.item.has-icon: Icon {
-                    width: 17px;
-                    height: 17px;
-                    source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
-                    tint: root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
-                }
-            }
-            Text {
-                text: root.item.title;
-                horizontal-stretch: 1;
-                font-size: Tokens.size-result;
-                font-weight: Tokens.weight-result;
-                color: root.selected ? Tokens.selected-ink : Tokens.ink;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                width: 42%;
-                text: root.item.short-folder;
-                font-family: Tokens.mono-font;
-                font-size: Tokens.size-meta;
-                color: root.selected ? Tokens.selected-muted : Tokens.muted;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            if root.item.suggested: Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.close;
-                    tint: root.selected ? Tokens.selected-muted : transparent;
-                }
-            }
-            Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.star;
-                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.selected-muted : transparent;
-                }
-            }
-            Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.enter;
-                    tint: root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
-                }
-            }
-        }
-    }
-
     TouchArea {
         enabled: !root.item.header;
         clicked => {
@@ -502,28 +431,136 @@ component ResultItem inherits Rectangle {
         }
     }
 
-    if !root.item.header && root.item.suggested: TouchArea {
-        x: root.width - 110px;
-        width: 22px;
-        clicked => {
-            root.remove-clicked();
-        }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move {
-                root.hovered();
+    if !root.item.header: Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+        background: root.selected ? Tokens.selection : transparent;
+        if root.selected: SelectionRing {}
+
+        property <length> icon-size: Tokens.glass ? 26px : 20px;
+        property <length> text-x: 12px + self.icon-size + 12px;
+        property <length> text-width: right.x - 12px - self.text-x;
+        property <length> title-width: min(title-text.preferred-width, min(self.width * 0.55, self.text-width));
+
+        Rectangle {
+            x: 12px;
+            width: parent.icon-size;
+            if Tokens.glass: Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 8px;
+                background: root.type-color.transparentize(0.9);
+                border-width: Tokens.border-control;
+                border-color: root.type-color.transparentize(0.75);
+            }
+            if root.item.has-icon: Image {
+                width: 17px;
+                height: 17px;
+                source: root.item.icon;
+                image-fit: contain;
+            }
+            if !root.item.has-icon: Icon {
+                width: 17px;
+                height: 17px;
+                source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
+                tint: root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
             }
         }
-    }
-
-    if !root.item.header: TouchArea {
-        x: root.width - 76px;
-        width: 22px;
-        clicked => {
-            root.star-clicked();
+        title-text := Text {
+            x: parent.text-x;
+            width: parent.title-width;
+            height: parent.height;
+            text: root.item.title;
+            font-size: Tokens.size-result;
+            font-weight: Tokens.weight-result;
+            color: root.selected ? Tokens.selected-ink : Tokens.ink;
+            vertical-alignment: center;
+            overflow: elide;
         }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move {
-                root.hovered();
+        Text {
+            x: parent.text-x + parent.title-width + 12px;
+            width: max(0px, parent.text-width - parent.title-width - 12px);
+            height: parent.height;
+            text: root.item.short-folder;
+            font-family: Tokens.mono-font;
+            font-size: Tokens.size-meta;
+            color: root.selected ? Tokens.selected-muted : Tokens.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        right := HorizontalLayout {
+            width: self.preferred-width;
+            height: parent.height;
+            x: parent.width - 12px - self.width;
+            spacing: 8px;
+            if root.item.tag != 0: Rectangle {
+                width: tag-text.preferred-width + 14px;
+                Rectangle {
+                    height: 18px;
+                    border-radius: 6px;
+                    background: Tokens.tag;
+                    border-width: Tokens.border-control;
+                    border-color: Tokens.tag-ring;
+                    tag-text := Text {
+                        text: root.item.tag == 2 ? @tr("Store") : @tr("App");
+                        font-size: 11px;
+                        font-weight: 800;
+                        color: Tokens.tag-ink;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            if root.age-text != "": Text {
+                text: root.age-text;
+                font-size: Tokens.size-meta;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.star;
+                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.selected-muted : transparent;
+                }
+                TouchArea {
+                    clicked => {
+                        root.star-clicked();
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move {
+                            root.hovered();
+                        }
+                    }
+                }
+            }
+            if root.item.suggested: Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.close;
+                    tint: root.selected ? Tokens.selected-muted : transparent;
+                }
+                TouchArea {
+                    clicked => {
+                        root.remove-clicked();
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move {
+                            root.hovered();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.enter;
+                    tint: root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
+                }
             }
         }
     }

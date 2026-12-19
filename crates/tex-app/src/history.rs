@@ -42,7 +42,7 @@ pub struct WhenParts {
 }
 
 pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
-    let day = match days(now) - days(copied) {
+    let day = match days_since_epoch(now) - days_since_epoch(copied) {
         0 => 0,
         1 => 1,
         _ => -1,
@@ -59,7 +59,7 @@ pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
 }
 
 /// Days since 1970-01-01 in the proleptic Gregorian calendar.
-fn days(time: LocalTime) -> i64 {
+pub fn days_since_epoch(time: LocalTime) -> i64 {
     let month = i64::from(time.month);
     let year = i64::from(time.year) - i64::from(month <= 2);
     let era = year.div_euclid(400);

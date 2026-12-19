@@ -1235,3 +1235,18 @@ msgstr "Escolher"
 
 msgid "Name copied"
 msgstr "Nome copiado"
+
+msgid "now"
+msgstr "agora"
+
+msgid "{0} min ago"
+msgstr "há {0} min"
+
+msgid "{0} h ago"
+msgstr "há {0} h"
+
+msgid "yesterday"
+msgstr "ontem"
+
+msgid "{0} days"
+msgstr "{0} dias"

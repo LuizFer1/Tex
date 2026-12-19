@@ -278,6 +278,7 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 file_icon: file_icon(name).index(),
                 favorite: favorites.contains(&path.as_str()),
                 suggested: suggested.get(index).copied().unwrap_or(false),
+                tag: crate::result_tag(*is_app, path),
                 ..Default::default()
             },
         })
@@ -315,6 +316,13 @@ fn search_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let rows = vec![
         Row::Header(crate::results::Category::Apps),
         item("Relatório Gerencial", start_menu, false, true),
+        Row::Item {
+            name: "Relatórios do Mês".into(),
+            folder: "Microsoft Store".into(),
+            path: "shell:AppsFolder\\Contoso.Reports_8wekyb3d8bbwe!App".into(),
+            is_dir: false,
+            is_app: true,
+        },
         Row::Header(crate::results::Category::Files),
         item(
             "relatorio-vendas-2026.xlsx",
@@ -329,18 +337,39 @@ fn search_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
             false,
         ),
         item("relatorio_mensal.docx", documents, false, false),
+        item(
+            "relatorio-consolidado-de-vendas-por-regiao-e-por-vendedor-exercicio-2026-versao-final-revisada.xlsx",
+            &format!("{documents}\\Financeiro\\Contabilidade\\Relatorios\\2026"),
+            false,
+            false,
+        ),
         Row::Header(crate::results::Category::Folders),
         item("Relatórios", &format!("{documents}\\Trabalho"), true, false),
     ];
     let items = item_paths(&rows);
-    let favorite = match &rows[items[2]] {
+    let favorite = match &rows[items[3]] {
         Row::Item { path, .. } => path.clone(),
         Row::Header(_) => String::new(),
     };
     popup.set_query("relat".into());
     popup.set_expanded(true);
     popup.set_rows(result_model(&rows, &[favorite.as_str()], &[]));
-    popup.set_selected(items[1] as i32);
+    let ages = [
+        (items[2], (3, 2)),
+        (items[3], (4, 0)),
+        (items[4], (5, 3)),
+        (items[5], (7, 202_512)),
+        (items[6], (6, 612)),
+    ];
+    let model = popup.get_rows();
+    for (index, (kind, value)) in ages {
+        if let Some(mut row) = model.row_data(index) {
+            row.age_kind = kind;
+            row.age_value = value;
+            model.set_row_data(index, row);
+        }
+    }
+    popup.set_selected(items[2] as i32);
     footer_status(&popup);
     Ok(popup)
 }

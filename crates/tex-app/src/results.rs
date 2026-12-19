@@ -1,5 +1,7 @@
 use tex_ipc::{Hit, VolumeState, VolumeStatus};
-use tex_platform::StoreApp;
+use tex_platform::{LocalTime, StoreApp};
+
+use crate::history::days_since_epoch;
 
 use crate::favorites::Favorite;
 use crate::store::display_name;
@@ -346,13 +348,40 @@ pub fn file_icon(name: &str) -> FileIcon {
     }
 }
 
-/// The last three folders after "…\", or the path as is when it has three or fewer.
+/// The drive and the last two folders (`C:\…\Financeiro\2026`), or the path as is when it has
+/// three parts or fewer.
 pub fn short_path(folder: &str) -> String {
     let parts: Vec<&str> = folder.split('\\').filter(|part| !part.is_empty()).collect();
-    if parts.len() <= 4 {
+    if parts.len() <= 3 {
         return folder.to_string();
     }
-    format!("…\\{}", parts[parts.len() - 3..].join("\\"))
+    format!("{}\\…\\{}", parts[0], parts[parts.len() - 2..].join("\\"))
+}
+
+/// How long ago a file changed, as `(kind, value)` for Slint to write: 0 unknown, 1 now,
+/// 2 minutes, 3 hours, 4 yesterday, 5 days, 6 same year (`month * 100 + day`), 7 older
+/// (`year * 100 + month`). A time in the future counts as now.
+#[allow(dead_code)]
+pub fn age(now_ms: i64, modified_ms: i64, local: fn(i64) -> LocalTime) -> (i32, i32) {
+    let elapsed = now_ms.saturating_sub(modified_ms);
+    if elapsed < 60_000 {
+        return (1, 0);
+    }
+    if elapsed < 3_600_000 {
+        return (2, (elapsed / 60_000) as i32);
+    }
+    if elapsed < 86_400_000 {
+        return (3, (elapsed / 3_600_000) as i32);
+    }
+    let now = local(now_ms);
+    let then = local(modified_ms);
+    let gap = days_since_epoch(now) - days_since_epoch(then);
+    match gap {
+        ..=1 => (4, 0),
+        2..=6 => (5, gap as i32),
+        _ if now.year == then.year => (6, i32::from(then.month) * 100 + i32::from(then.day)),
+        _ => (7, i32::from(then.year) * 100 + i32::from(then.month)),
+    }
 }
 
 /// For each row, the number of items in its group when it is a header, 0 otherwise.
@@ -658,17 +687,119 @@ mod tests {
     }
 
     #[test]
-    fn short_path_keeps_the_last_three_folders() {
+    fn short_path_keeps_the_drive_and_the_last_two_folders() {
         assert_eq!(
             short_path(r"C:\Users\ana\Documents\Work\2026"),
-            r"…\Documents\Work\2026"
+            r"C:\…\Work\2026"
+        );
+        assert_eq!(
+            short_path(r"C:\Users\ana\Financeiro\2026\"),
+            r"C:\…\Financeiro\2026"
         );
         assert_eq!(
             short_path(r"C:\Program Files\Steam"),
             r"C:\Program Files\Steam"
         );
+        assert_eq!(short_path(r"C:\a\b\c"), r"C:\…\b\c");
         assert_eq!(short_path(r"D:\"), r"D:\");
-        assert_eq!(short_path(r"C:\a\b\c\"), r"C:\a\b\c\");
+        assert_eq!(short_path(r"C:\a\b\"), r"C:\a\b\");
+    }
+
+    fn utc(ms: i64) -> LocalTime {
+        let days = ms.div_euclid(86_400_000);
+        let rest = ms.rem_euclid(86_400_000);
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let day_of_era = z - era * 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let shifted = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+        let month = if shifted < 10 {
+            shifted + 3
+        } else {
+            shifted - 9
+        };
+        let year = year_of_era + era * 400 + i64::from(month <= 2);
+        LocalTime {
+            year: year as u16,
+            month: month as u8,
+            day: day as u8,
+            hour: (rest / 3_600_000) as u8,
+            minute: (rest / 60_000 % 60) as u8,
+        }
+    }
+
+    fn at(year: u16, month: u8, day: u8, hour: u8, minute: u8) -> i64 {
+        let time = LocalTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+        };
+        days_since_epoch(time) * 86_400_000
+            + i64::from(hour) * 3_600_000
+            + i64::from(minute) * 60_000
+    }
+
+    #[test]
+    fn utc_helper_round_trips() {
+        let ms = at(2026, 12, 19, 13, 45);
+        assert_eq!(
+            utc(ms),
+            LocalTime {
+                year: 2026,
+                month: 12,
+                day: 19,
+                hour: 13,
+                minute: 45
+            }
+        );
+    }
+
+    #[test]
+    fn age_counts_minutes_hours_and_days() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, now, utc), (1, 0));
+        assert_eq!(age(now, now - 59_000, utc), (1, 0));
+        assert_eq!(age(now, now - 60_000, utc), (2, 1));
+        assert_eq!(age(now, now - 59 * 60_000, utc), (2, 59));
+        assert_eq!(age(now, at(2026, 12, 19, 13, 0), utc), (3, 2));
+        assert_eq!(age(now, at(2026, 12, 18, 15, 1), utc), (3, 23));
+        assert_eq!(age(now, at(2026, 12, 18, 15, 0), utc), (4, 0));
+        assert_eq!(age(now, at(2026, 12, 18, 2, 0), utc), (4, 0));
+        assert_eq!(age(now, at(2026, 12, 16, 20, 0), utc), (5, 3));
+        assert_eq!(age(now, at(2026, 12, 13, 8, 0), utc), (5, 6));
+    }
+
+    #[test]
+    fn age_names_the_date_after_a_week() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, at(2026, 12, 12, 8, 0), utc), (6, 1212));
+        assert_eq!(age(now, at(2026, 6, 12, 8, 0), utc), (6, 612));
+        assert_eq!(age(now, at(2026, 1, 1, 0, 0), utc), (6, 101));
+        assert_eq!(age(now, at(2025, 12, 25, 8, 0), utc), (7, 202_512));
+        assert_eq!(age(now, at(2020, 3, 1, 8, 0), utc), (7, 202_003));
+    }
+
+    #[test]
+    fn age_crosses_the_new_year() {
+        let now = at(2027, 1, 2, 10, 0);
+        assert_eq!(age(now, at(2026, 12, 31, 8, 0), utc), (5, 2));
+        assert_eq!(age(now, at(2026, 12, 27, 9, 0), utc), (5, 6));
+        assert_eq!(age(now, at(2026, 12, 26, 9, 0), utc), (7, 202_612));
+        let now = at(2027, 1, 1, 0, 30);
+        assert_eq!(age(now, at(2026, 12, 31, 23, 50), utc), (2, 40));
+        assert_eq!(age(now, at(2026, 12, 31, 0, 10), utc), (4, 0));
+    }
+
+    #[test]
+    fn age_treats_the_future_as_now() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, now + 5_000, utc), (1, 0));
+        assert_eq!(age(now, at(2027, 5, 1, 0, 0), utc), (1, 0));
     }
 
     #[test]
