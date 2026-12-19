@@ -1,11 +1,13 @@
 import { Tokens } from "../theme.slint";
 import { FocusRing } from "focus.slint";
+import { Paragraph } from "settings-parts.slint";
 
 export component OptionCard inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     in property <bool> is-default;
     in property <string> badge;
+    in property <string> description;
     in property <color> preview-background: root.selected ? Tokens.action-tint : Tokens.paper-2;
     callback picked();
 
@@ -98,6 +100,11 @@ export component OptionCard inherits Rectangle {
                     }
                 }
             }
+        }
+
+        if root.description != "": Paragraph {
+            text: root.description;
+            font-size: Tokens.size-desc;
         }
     }
 

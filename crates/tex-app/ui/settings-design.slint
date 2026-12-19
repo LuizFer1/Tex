@@ -1,0 +1,72 @@
+export struct DesignPreview {
+    top: color,
+    bottom: color,
+    tab-top: color,
+    tab-bottom: color,
+    border: color,
+    selection: color,
+    ring: color,
+    ink: color,
+    muted: color,
+    selected-ink: color,
+}
+
+/// A 96 x 60 sketch of a window: tab, background, a search line and rows, one selected.
+export component DesignThumb inherits Rectangle {
+    in property <DesignPreview> preview;
+
+    width: 96px;
+    height: 60px;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 30px;
+        height: 10px;
+        background: @linear-gradient(180deg, root.preview.tab-top 0%, root.preview.tab-bottom 100%);
+    }
+    Rectangle {
+        x: 0px;
+        y: 9px;
+        width: parent.width;
+        height: parent.height - 9px;
+        background: @linear-gradient(180deg, root.preview.top 0%, root.preview.bottom 100%);
+        border-width: 1px;
+        border-color: root.preview.border;
+
+        Rectangle {
+            x: 9px;
+            y: 8px;
+            width: 46px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.preview.ink;
+        }
+        Rectangle {
+            x: 5px;
+            y: 18px;
+            width: parent.width - 10px;
+            height: 13px;
+            border-radius: 4px;
+            background: root.preview.selection;
+            border-width: 1px;
+            border-color: root.preview.ring;
+            Rectangle {
+                x: 6px;
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: root.preview.selected-ink;
+            }
+        }
+        Rectangle {
+            x: 11px;
+            y: 36px;
+            width: 34px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: root.preview.muted;
+        }
+    }
+}

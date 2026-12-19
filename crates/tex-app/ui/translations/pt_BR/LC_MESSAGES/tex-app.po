@@ -285,6 +285,21 @@ msgstr "Esse atalho já é usado por outro programa e não está ativo. Escolha 
 msgid "Theme"
 msgstr "Tema"
 
+msgid "Look"
+msgstr "Visual"
+
+msgid "Classic"
+msgstr "Clássico"
+
+msgid "New"
+msgstr "Novo"
+
+msgid "The look you know: cream paper, green and the \"tex —\" tab at the top of the window."
+msgstr "O visual de sempre: papel creme, verde e a aba «tex —» no alto da janela."
+
+msgid "The same Tex in glass: translucent cream and honey, soft corners, an action footer and the usual green."
+msgstr "O mesmo Tex em vidro: creme e mel translúcidos, cantos macios, rodapé de ações e o verde de sempre."
+
 msgid "Too large to save"
 msgstr "Grande demais para salvar"
 

@@ -82,7 +82,7 @@ use crate::settings::{
 };
 use crate::shortcut::Shortcut;
 use crate::store_client::StoreClient;
-use crate::theme::{Art, Design};
+use crate::theme::{Art, Design, DesignChoice};
 use crate::update_client::{UpdateClient, UpdateStatus, is_stale};
 use crate::usage::Usage;
 
@@ -1262,8 +1262,11 @@ fn apply_settings(
     if new.general.language != old.general.language {
         app::apply_language(new.general.language);
     }
-    if new.general.theme != old.general.theme {
+    if new.general.theme != old.general.theme || new.general.design != old.general.design {
         apply_theme(windows);
+    }
+    if new.general.design != old.general.design {
+        reshape_windows(windows);
     }
     if let Some(popup) = windows.popup.upgrade() {
         apply_categories(&popup, &new);
@@ -1469,6 +1472,49 @@ fn active_design() -> &'static Design {
     theme::design(with_app(|app| app.settings.general.design).id())
 }
 
+/// Gives Settings the colors of each design in the current theme for its two thumbnails.
+fn fill_design_previews(window: &SettingsWindow, dark: bool) {
+    let preview = |design: &Design| {
+        let c = theme::colors(design, dark);
+        DesignPreview {
+            top: rgb(c.paper_top),
+            bottom: rgb(c.paper_bottom),
+            tab_top: rgb(c.tab_top),
+            tab_bottom: rgb(c.tab_bottom),
+            border: rgb(c.window_border),
+            selection: rgba(c.selection),
+            ring: rgba(c.selection_ring),
+            ink: rgb(c.ink),
+            muted: rgb(c.muted),
+            selected_ink: rgb(c.selected_ink),
+        }
+    };
+    window.set_classic_preview(preview(theme::design(DesignChoice::Classic.id())));
+    window.set_glass_preview(preview(theme::design(DesignChoice::Glass.id())));
+}
+
+/// Cuts the open popup windows again with the active design's radii.
+fn reshape_windows(windows: &Windows) {
+    if let Some(popup) = windows.popup.upgrade()
+        && popup.window().is_visible()
+    {
+        shape_window(
+            popup.window(),
+            popup.get_tab_width(),
+            popup.get_tab_height(),
+        );
+    }
+    if let Some(history) = windows.history.upgrade()
+        && history.window().is_visible()
+    {
+        shape_window(
+            history.window(),
+            history.get_tab_width(),
+            history.get_tab_height(),
+        );
+    }
+}
+
 fn apply_theme(windows: &Windows) {
     let scheme = app::color_scheme(with_app(|app| {
         app.theme_preview.unwrap_or(app.settings.general.theme)
@@ -1501,6 +1547,7 @@ fn apply_theme(windows: &Windows) {
             design,
             dark,
         );
+        fill_design_previews(&settings, dark);
     }
     if let Some(history) = windows.history.upgrade() {
         history.set_scheme(scheme);
@@ -1559,6 +1606,10 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
         Theme::System => 0,
         Theme::Light => 1,
         Theme::Dark => 2,
+    });
+    window.set_design(match general.design {
+        DesignChoice::Classic => 0,
+        DesignChoice::Glass => 1,
     });
     window.set_hotkey_text(app.shortcut().display().into());
     window.set_hotkey_keys(keys_model(&app.shortcut()));
@@ -1680,6 +1731,10 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
         1 => Theme::Light,
         2 => Theme::Dark,
         _ => Theme::System,
+    };
+    general.design = match window.get_design() {
+        1 => DesignChoice::Glass,
+        _ => DesignChoice::Classic,
     };
     general.windows_key = window.get_windows_key();
     general.start_with_windows = window.get_start_with_windows();

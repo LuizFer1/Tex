@@ -555,6 +555,8 @@ fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>>
     window.set_current_tab(0);
     window.set_language(1);
     window.set_theme(if dark { 2 } else { 1 });
+    window.set_design(i32::from(design.glass));
+    crate::fill_design_previews(&window, dark);
     window.set_hotkey_text(shortcut.display().into());
     window.set_hotkey_keys(crate::keys_model(&shortcut));
     window.set_history_hotkey_text(history.display().into());

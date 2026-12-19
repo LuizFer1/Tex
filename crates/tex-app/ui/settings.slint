@@ -1,10 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Tokens } from "theme.slint";
-import { Icons, ScrollBar, TabItem, TabRail, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
+import { Icons, OptionCard, ScrollBar, TabItem, TabRail, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
 import { HistoryText } from "history.slint";
 import { EntryRow, EntryList } from "settings-entries.slint";
+import { DesignPreview, DesignThumb } from "settings-design.slint";
 
-export { EntryRow }
+export { EntryRow, DesignPreview }
 
 export struct DriveRow {
     letter: string,
@@ -33,6 +34,10 @@ export component SettingsWindow inherits Window {
 
     in-out property <int> language;
     in-out property <int> theme;
+    // 0 classic, 1 glass
+    in-out property <int> design;
+    in property <DesignPreview> classic-preview;
+    in property <DesignPreview> glass-preview;
     in property <string> hotkey-text;
     in property <[string]> hotkey-keys;
     in-out property <bool> recording;
@@ -582,6 +587,62 @@ export component SettingsWindow inherits Window {
                                             selected => {
                                                 root.edited();
                                             }
+                                        }
+                                    }
+                                    Rectangle {
+                                        VerticalLayout {
+                                            padding-top: 14px;
+                                            padding-bottom: 14px;
+                                            spacing: 12px;
+                                            Text {
+                                                text: @tr("Look");
+                                                font-size: Tokens.size-label;
+                                                color: Tokens.ink;
+                                            }
+                                            Rectangle {
+                                                accessible-role: radio-group;
+                                                accessible-label: @tr("Look");
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    OptionCard {
+                                                        label: @tr("Classic");
+                                                        description: @tr("The look you know: cream paper, green and the \"tex —\" tab at the top of the window.");
+                                                        selected: root.design == 0;
+                                                        picked => {
+                                                            root.design = 0;
+                                                            root.edited();
+                                                        }
+                                                        Rectangle {
+                                                            DesignThumb {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                preview: root.classic-preview;
+                                                            }
+                                                        }
+                                                    }
+                                                    OptionCard {
+                                                        label: @tr("New");
+                                                        description: @tr("The same Tex in glass: translucent cream and honey, soft corners, an action footer and the usual green.");
+                                                        selected: root.design == 1;
+                                                        picked => {
+                                                            root.design = 1;
+                                                            root.edited();
+                                                        }
+                                                        Rectangle {
+                                                            DesignThumb {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                preview: root.glass-preview;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            y: parent.height - 1px;
+                                            height: 1px;
+                                            background: Tokens.border-2;
                                         }
                                     }
                                     SettingRow {
