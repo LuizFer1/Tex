@@ -177,6 +177,7 @@ export component HistoryWindow inherits Window {
     callback query-edited(string);
     callback filter-changed(int);
     callback step(int);
+    callback step-grid(int, int, int);
     callback select(int);
     callback pick(int, bool);
     callback toggle-favorite(int);
@@ -219,7 +220,15 @@ export component HistoryWindow inherits Window {
 
     property <length> row-height: 44px;
     property <length> day-height: 30px;
-    property <length> current-top: 4px + root.selected * root.row-height + root.selected-headers * root.day-height + list.content-y;
+    property <int> grid-columns: 3;
+    property <length> cell-size: 104px;
+    property <length> cell-gap: 8px;
+    property <bool> grid: root.filter == 3 && !root.empty;
+    property <[HistoryRow]> list-rows: root.grid ? [] : root.rows;
+    property <[HistoryRow]> grid-rows: root.grid ? root.rows : [];
+    property <length> grid-height: 16px + Math.ceil(root.rows.length / root.grid-columns) * (root.cell-size + root.cell-gap) - root.cell-gap;
+    property <length> current-top: root.grid ? 8px + Math.floor(root.selected / root.grid-columns) * (root.cell-size + root.cell-gap) + list.content-y : 4px + root.selected * root.row-height + root.selected-headers * root.day-height + list.content-y;
+    property <length> current-height: root.grid ? root.cell-size : root.row-height;
     property <bool> has-selection: root.selected >= 0 && root.selected < root.rows.length;
     property <HistoryRow> current: root.rows[root.selected];
     property <bool> usable: root.has-selection && !root.current.unreadable;
@@ -288,8 +297,8 @@ export component HistoryWindow inherits Window {
         }
         if root.current-top < 0 {
             list.content-y -= root.current-top;
-        } else if root.current-top + root.row-height > list.height {
-            list.content-y -= root.current-top + root.row-height - list.height;
+        } else if root.current-top + root.current-height > list.height {
+            list.content-y -= root.current-top + root.current-height - list.height;
         }
     }
 
@@ -381,12 +390,28 @@ export component HistoryWindow inherits Window {
                 bar.show-toast(@tr("entry deleted"));
                 return accept;
             }
+            if root.grid && event.text == Key.LeftArrow {
+                root.step-grid(-1, 0, root.grid-columns);
+                return accept;
+            }
+            if root.grid && event.text == Key.RightArrow {
+                root.step-grid(1, 0, root.grid-columns);
+                return accept;
+            }
             if event.text == Key.DownArrow {
-                root.step(1);
+                if root.grid {
+                    root.step-grid(0, 1, root.grid-columns);
+                } else {
+                    root.step(1);
+                }
                 return accept;
             }
             if event.text == Key.UpArrow {
-                root.step(-1);
+                if root.grid {
+                    root.step-grid(0, -1, root.grid-columns);
+                } else {
+                    root.step(-1);
+                }
                 return accept;
             }
             if event.text == Key.Return {
@@ -551,7 +576,7 @@ export component HistoryWindow inherits Window {
                             list := Flickable {
                                 width: parent.width;
                                 height: parent.height;
-                                content-height: cards.preferred-height;
+                                content-height: root.grid ? root.grid-height : cards.preferred-height;
                                 changed content-y => {
                                     if self.height - self.content-y >= self.content-height - 8 * root.row-height {
                                         root.load-more();
@@ -562,7 +587,7 @@ export component HistoryWindow inherits Window {
                                     width: list.width;
                                     padding-top: 4px;
                                     padding-bottom: 12px;
-                                    for row[index] in root.rows: Rectangle {
+                                    for row[index] in root.list-rows: Rectangle {
                                         property <bool> day-start: index == 0 || !HistoryText.same-day(root.rows[index - 1], row);
                                         property <bool> is-selected: index == root.selected;
 
@@ -667,6 +692,54 @@ export component HistoryWindow inherits Window {
                                                         }
                                                     }
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            
+                                for row[index] in root.grid-rows: Rectangle {
+                                    property <bool> is-selected: index == root.selected;
+
+                                    x: 16px + Math.mod(index, root.grid-columns) * (root.cell-size + root.cell-gap);
+                                    y: 8px + Math.floor(index / root.grid-columns) * (root.cell-size + root.cell-gap);
+                                    width: root.cell-size;
+                                    height: root.cell-size;
+                                    border-radius: Tokens.radius-card;
+                                    background: is-selected ? Tokens.selection : cell-touch.has-hover ? Tokens.row-hover : Tokens.paper-2;
+
+                                    if is-selected: SelectionRing {}
+
+                                    if !row.unreadable: Image {
+                                        x: 6px;
+                                        y: 6px;
+                                        width: parent.width - 12px;
+                                        height: parent.height - 12px;
+                                        source: row.thumbnail;
+                                        image-fit: contain;
+                                    }
+                                    if row.unreadable: Icon {
+                                        width: 22px;
+                                        source: Icons.warning;
+                                        tint: is-selected ? Tokens.selected-muted : Tokens.muted;
+                                    }
+                                    if row.favorite: Icon {
+                                        x: parent.width - self.width - 6px;
+                                        y: 6px;
+                                        width: 14px;
+                                        source: Icons.star;
+                                        tint: is-selected ? Tokens.selected-ink : Tokens.action;
+                                    }
+
+                                    cell-touch := TouchArea {
+                                        clicked => {
+                                            if !is-selected {
+                                                root.select(index);
+                                            }
+                                        }
+                                        double-clicked => {
+                                            root.select(index);
+                                            if !row.unreadable {
+                                                root.pick(index, false);
                                             }
                                         }
                                     }

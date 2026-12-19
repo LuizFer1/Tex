@@ -3921,6 +3921,16 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             }
         }
     });
+    window.on_step_grid({
+        let window = window.as_weak();
+        move |dx, dy, columns| {
+            if let Some(window) = window.upgrade() {
+                let columns = usize::try_from(columns).unwrap_or(1);
+                with_history(|history| history.list.step_grid(dx as isize, dy as isize, columns));
+                sync_selection(&window);
+            }
+        }
+    });
     window.on_select({
         let window = window.as_weak();
         move |index| {

@@ -160,6 +160,33 @@ impl HistoryList {
         self.selected = Some(self.ids[index]);
     }
 
+    /// Moves the selection `dx` cells along a grid of `columns` and `dy` rows down. A move that
+    /// leaves the grid stays; a row move into a short last row lands on its last cell.
+    pub fn step_grid(&mut self, dx: isize, dy: isize, columns: usize) {
+        let Some(last) = self.ids.len().checked_sub(1) else {
+            return;
+        };
+        let Some(index) = self.selected_index() else {
+            self.selected = Some(self.ids[if dx < 0 || dy < 0 { last } else { 0 }]);
+            return;
+        };
+        let columns = columns.max(1);
+        let target = if dy == 0 {
+            index.saturating_add_signed(dx).min(last)
+        } else {
+            let row = (index / columns).saturating_add_signed(dy);
+            let moved = row * columns + index % columns;
+            if index / columns == row {
+                index
+            } else if moved > last {
+                if row > last / columns { index } else { last }
+            } else {
+                moved
+            }
+        };
+        self.selected = Some(self.ids[target]);
+    }
+
     pub fn selected_index(&self) -> Option<usize> {
         self.index_of(self.selected?)
     }
@@ -415,6 +442,61 @@ mod tests {
         let mut empty = HistoryList::default();
         empty.step(1);
         assert_eq!(empty.selected(), None);
+    }
+
+    #[test]
+    fn step_grid_moves_by_cells_and_rows() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.step_grid(1, 0, 3);
+        assert_eq!(list.selected_index(), Some(1));
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(4));
+        list.step_grid(-1, 0, 3);
+        assert_eq!(list.selected_index(), Some(3));
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+    }
+
+    #[test]
+    fn step_grid_stays_at_the_edges() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.step_grid(-1, 0, 3);
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+        list.select_index(7);
+        list.step_grid(1, 0, 3);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        let mut empty = HistoryList::default();
+        empty.step_grid(1, 1, 3);
+        assert_eq!(empty.selected(), None);
+    }
+
+    #[test]
+    fn step_grid_into_a_short_last_row_lands_on_its_last_cell() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.select_index(5);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.select_index(2);
+        list.step_grid(0, 2, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.select_index(7);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(4));
+    }
+
+    #[test]
+    fn step_grid_without_a_selection_picks_an_end() {
+        let mut list = list(&[0, 1, 2, 3]);
+        list.selected = None;
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+        list.selected = None;
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(3));
     }
 
     #[test]

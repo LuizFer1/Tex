@@ -110,7 +110,7 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 14] = [
+    let screens: [(&str, Screen); 15] = [
         ("popup-busca", search_screen),
         ("popup-vazio", empty_screen),
         ("popup-acoes", actions_screen),
@@ -123,6 +123,7 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
         ("popup-sistema-armado", armed_screen),
         ("historico", history_screen),
         ("historico-acoes", history_actions_screen),
+        ("historico-imagens", history_images_screen),
         ("config-geral", settings_screen),
         ("kit-acoes", kit_screen),
     ];
@@ -650,6 +651,52 @@ fn history_actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn 
     history_frame(&window, design)
 }
 
+fn history_images_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = history_window(design, dark)?;
+    let now = LocalTime {
+        year: 2026,
+        month: 12,
+        day: 18,
+        hour: 16,
+        minute: 40,
+    };
+    let shots = [
+        ("captura-tela-01.png", 96, 54, 0, false, 14, 10),
+        ("logo-cliente.png", 60, 60, 1, true, 13, 20),
+        ("recibo.png", 44, 96, 2, false, 12, 5),
+        ("grafico.png", 96, 40, 3, false, 11, 30),
+        ("mockup-home.png", 96, 64, 4, true, 10, 12),
+        ("captura-tela-02.png", 96, 54, 5, false, 9, 48),
+        ("foto-obra.png", 72, 96, 6, false, 8, 15),
+        ("icone.png", 48, 48, 7, false, 7, 2),
+    ];
+    let rows: Vec<HistoryRow> = shots
+        .iter()
+        .map(|&(name, width, height, seed, favorite, hour, minute)| {
+            let when = LocalTime {
+                hour,
+                minute,
+                ..now
+            };
+            let mut row = history_row(1, name, 48_213, when, now, favorite);
+            row.thumbnail = thumbnail_of(width, height, seed);
+            row.width = 1920;
+            row.height = 1080;
+            row
+        })
+        .collect();
+    window.set_filter(3);
+    window.set_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_selected(4);
+    window.set_selected_headers(1);
+    window.set_content_kind(1);
+    window.set_detail_kind(1);
+    window.set_detail_image(thumbnail_of(96, 64, 4));
+    window.set_detail_source("snagit".into());
+    slint::platform::update_timers_and_animations();
+    history_frame(&window, design)
+}
+
 fn history_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn Error>> {
     let window = HistoryWindow::new()?;
     themed!(window, design, dark);
@@ -761,18 +808,28 @@ fn history_row(
 }
 
 fn sample_thumbnail() -> Image {
-    let (width, height) = (96u32, 54u32);
+    thumbnail_of(96, 54, 0)
+}
+
+fn thumbnail_of(width: u32, height: u32, seed: u8) -> Image {
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
-            let sun = (x as i32 - 68).pow(2) + (y as i32 - 16).pow(2) < 80;
-            let hill = y as i32 > 38 - ((x as f32 / 9.0).sin() * 6.0) as i32;
+            let sun = (x as i32 - (width * 7 / 10) as i32).pow(2)
+                + (y as i32 - (height * 3 / 10) as i32).pow(2)
+                < (height * height / 36) as i32;
+            let hill = y as i32 > (height * 7 / 10) as i32 - ((x as f32 / 9.0).sin() * 6.0) as i32;
             let pixel = if sun {
                 [250, 214, 96, 255]
             } else if hill {
                 [64, 140, 84, 255]
             } else {
-                [90 + (y * 2) as u8, 150 + y as u8, 220, 255]
+                [
+                    90 + (y * 2) as u8,
+                    150u8.wrapping_add(y as u8).wrapping_add(seed * 20),
+                    220u8.wrapping_sub(seed * 25),
+                    255,
+                ]
             };
             pixels.extend(pixel);
         }
