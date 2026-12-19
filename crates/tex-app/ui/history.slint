@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabBar, TabbedFrame, Footer, EmptyState, Button, ButtonKind, Kicker } from "kit/kit.slint";
+import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, Button, ButtonKind, Kicker } from "kit/kit.slint";
 
 export struct HistoryRow {
     id: string,
@@ -418,32 +418,35 @@ export component HistoryWindow inherits Window {
             }
 
             TabBar {
-                TabItem {
-                    text: @tr("All");
-                    active: root.filter == 0;
-                    clicked => {
-                        root.set-filter(0);
+                TabRail {
+                    fill: true;
+                    TabItem {
+                        text: @tr("All");
+                        active: root.filter == 0;
+                        clicked => {
+                            root.set-filter(0);
+                        }
                     }
-                }
-                TabItem {
-                    text: @tr("Favorites");
-                    active: root.filter == 1;
-                    clicked => {
-                        root.set-filter(1);
+                    TabItem {
+                        text: @tr("Favorites");
+                        active: root.filter == 1;
+                        clicked => {
+                            root.set-filter(1);
+                        }
                     }
-                }
-                TabItem {
-                    text: @tr("Text");
-                    active: root.filter == 2;
-                    clicked => {
-                        root.set-filter(2);
+                    TabItem {
+                        text: @tr("Text");
+                        active: root.filter == 2;
+                        clicked => {
+                            root.set-filter(2);
+                        }
                     }
-                }
-                TabItem {
-                    text: @tr("Images");
-                    active: root.filter == 3;
-                    clicked => {
-                        root.set-filter(3);
+                    TabItem {
+                        text: @tr("Images");
+                        active: root.filter == 3;
+                        clicked => {
+                            root.set-filter(3);
+                        }
                     }
                 }
             }

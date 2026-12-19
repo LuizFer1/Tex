@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabBar, TabbedFrame, Footer, EmptyState } from "kit/kit.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -598,32 +598,34 @@ export component Popup inherits Window {
             }
 
             TabBar {
-                TabItem {
-                    text: @tr("All");
-                    active: root.filter == 0;
-                    clicked => {
-                        root.set-filter(0);
+                TabRail {
+                    TabItem {
+                        text: @tr("All");
+                        active: root.filter == 0;
+                        clicked => {
+                            root.set-filter(0);
+                        }
                     }
-                }
-                if root.show-apps: TabItem {
-                    text: @tr("Apps");
-                    active: root.filter == 1;
-                    clicked => {
-                        root.set-filter(1);
+                    if root.show-apps: TabItem {
+                        text: @tr("Apps");
+                        active: root.filter == 1;
+                        clicked => {
+                            root.set-filter(1);
+                        }
                     }
-                }
-                if root.show-files: TabItem {
-                    text: @tr("Files");
-                    active: root.filter == 2;
-                    clicked => {
-                        root.set-filter(2);
+                    if root.show-files: TabItem {
+                        text: @tr("Files");
+                        active: root.filter == 2;
+                        clicked => {
+                            root.set-filter(2);
+                        }
                     }
-                }
-                if root.show-folders: TabItem {
-                    text: @tr("Folders");
-                    active: root.filter == 3;
-                    clicked => {
-                        root.set-filter(3);
+                    if root.show-folders: TabItem {
+                        text: @tr("Folders");
+                        active: root.filter == 3;
+                        clicked => {
+                            root.set-filter(3);
+                        }
                     }
                 }
                 Rectangle {

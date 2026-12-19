@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 import { Tokens } from "theme.slint";
-import { Icons, ScrollBar, TabItem, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
+import { Icons, ScrollBar, TabItem, TabRail, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
 import { HistoryText } from "history.slint";
 import { EntryRow, EntryList } from "settings-entries.slint";
 
@@ -451,18 +451,20 @@ export component SettingsWindow inherits Window {
                                 horizontal-stretch: 10000;
                                 max-width: root.column + 20px;
                                 HorizontalLayout {
-                                    spacing: 2px;
                                     alignment: start;
-                                    for label[index] in root.tab-labels: TabItem {
+                                    TabRail {
                                         height: 38px;
-                                        pad: 10px;
-                                        number: "0" + (index + 1);
-                                        text: label;
-                                        font-size: Tokens.size-tab;
-                                        active: root.current-tab == index;
-                                        focused: tabs.has-focus && tabs.keyboard && root.current-tab == index;
-                                        clicked => {
-                                            root.current-tab = index;
+                                        spacing: 2px;
+                                        for label[index] in root.tab-labels: TabItem {
+                                            pad: 10px;
+                                            number: "0" + (index + 1);
+                                            text: label;
+                                            font-size: Tokens.size-tab;
+                                            active: root.current-tab == index;
+                                            focused: tabs.has-focus && tabs.keyboard && root.current-tab == index;
+                                            clicked => {
+                                                root.current-tab = index;
+                                            }
                                         }
                                     }
                                 }
