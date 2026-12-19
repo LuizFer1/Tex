@@ -12,6 +12,8 @@ export component ActionBar inherits Rectangle {
     in property <[string]> primary-keys;
     in property <bool> has-panel;
     in property <bool> panel-open;
+    // A command waits for a second Enter: the bar offers Confirm and Cancel.
+    in property <bool> confirming;
     in-out property <string> toast;
     callback actions-clicked();
 
@@ -94,7 +96,7 @@ export component ActionBar inherits Rectangle {
         if root.panel-open: KeyList {
             keys: ["↵"];
         }
-        if root.has-panel || root.panel-open: VerticalLayout {
+        if root.has-panel || root.panel-open || root.confirming: VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 1px;
@@ -102,17 +104,17 @@ export component ActionBar inherits Rectangle {
                 background: Tokens.border;
             }
         }
-        if root.panel-open: Text {
-            text: @tr("Close");
+        if root.panel-open || root.confirming: Text {
+            text: root.confirming ? @tr("Cancel") : @tr("Close");
             font-size: Tokens.size-body;
             font-weight: 600;
             color: Tokens.ink-2;
             vertical-alignment: center;
         }
-        if root.panel-open: KeyList {
+        if root.panel-open || root.confirming: KeyList {
             keys: ["Esc"];
         }
-        if root.has-panel && !root.panel-open: VerticalLayout {
+        if root.has-panel && !root.panel-open && !root.confirming: VerticalLayout {
             alignment: center;
             Rectangle {
                 height: 30px;

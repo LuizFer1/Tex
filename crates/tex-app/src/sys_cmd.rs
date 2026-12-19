@@ -1,3 +1,5 @@
+use tex_platform::BinInfo;
+
 use crate::cmd_match::{Match, score};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -119,6 +121,48 @@ pub fn press(pending: Option<&Pending>, command: Command, query: &str, repeat: b
         (true, true) => Press::Ignore,
         (false, true) => Press::Ignore,
         (false, false) => Press::Arm,
+    }
+}
+
+/// The recycle bin's size, read once for each time the popup opens. `generation` is the popup
+/// opening it belongs to, so a late answer of an earlier one is dropped.
+#[derive(Debug, Default)]
+pub struct BinCache {
+    generation: u64,
+    asked: bool,
+    info: Option<Option<BinInfo>>,
+}
+
+impl BinCache {
+    /// Whether the bin has to be read for this opening: true once per `generation`.
+    pub fn want(&mut self, generation: u64) -> bool {
+        if self.asked && self.generation == generation {
+            return false;
+        }
+        *self = BinCache {
+            generation,
+            asked: true,
+            info: None,
+        };
+        true
+    }
+
+    /// Keeps the answer (`None` when Windows could not say) when it is for the opening that asked.
+    pub fn set(&mut self, generation: u64, info: Option<BinInfo>) -> bool {
+        let current = self.asked && self.generation == generation && self.info.is_none();
+        if current {
+            self.info = Some(info);
+        }
+        current
+    }
+
+    /// What was read for `generation`: `None` while it is unknown or failed.
+    pub fn info(&self, generation: u64) -> Option<BinInfo> {
+        if self.asked && self.generation == generation {
+            self.info.flatten()
+        } else {
+            None
+        }
     }
 }
 
@@ -295,5 +339,49 @@ mod tests {
             press(pending.as_ref(), Command::ShutDown, "desligar t", false),
             Press::Arm
         );
+    }
+
+    fn bin(items: u64) -> Option<BinInfo> {
+        Some(BinInfo { items, bytes: 10 })
+    }
+
+    #[test]
+    fn the_bin_is_read_once_per_opening() {
+        let mut cache = BinCache::default();
+        assert!(cache.want(3));
+        assert!(!cache.want(3));
+        assert!(cache.want(4));
+        assert!(!cache.want(4));
+    }
+
+    #[test]
+    fn the_first_opening_is_read_even_at_generation_zero() {
+        let mut cache = BinCache::default();
+        assert!(cache.want(0));
+        assert!(!cache.want(0));
+    }
+
+    #[test]
+    fn an_answer_of_another_opening_is_dropped() {
+        let mut cache = BinCache::default();
+        assert!(!cache.set(1, bin(5)));
+        cache.want(1);
+        cache.want(2);
+        assert!(!cache.set(1, bin(5)));
+        assert_eq!(cache.info(2), None);
+        assert!(cache.set(2, bin(7)));
+        assert_eq!(cache.info(2), bin(7));
+        assert_eq!(cache.info(1), None);
+        assert_eq!(cache.info(3), None);
+    }
+
+    #[test]
+    fn a_failed_read_leaves_no_info_and_is_not_asked_again() {
+        let mut cache = BinCache::default();
+        cache.want(1);
+        assert!(cache.set(1, None));
+        assert_eq!(cache.info(1), None);
+        assert!(!cache.want(1));
+        assert!(!cache.set(1, bin(1)));
     }
 }

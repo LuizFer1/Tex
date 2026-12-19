@@ -1256,3 +1256,36 @@ msgstr "Comandos de janela"
 
 msgid "Type left half, maximize… to arrange the window that was in front."
 msgstr "Digite metade esquerda, maximizar… para arrumar a janela que estava na frente."
+
+msgid "Press Enter again to sign out"
+msgstr "Pressione Enter de novo para sair da conta"
+
+msgid "Press Enter again to restart"
+msgstr "Pressione Enter de novo para reiniciar"
+
+msgid "Press Enter again to shut down"
+msgstr "Pressione Enter de novo para desligar"
+
+msgid "Press Enter again to empty the recycle bin"
+msgstr "Pressione Enter de novo para esvaziar a lixeira"
+
+msgid "empty"
+msgstr "vazia"
+
+msgid "{0} items · {1}"
+msgstr "{0} itens · {1}"
+
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgid "The recycle bin is already empty"
+msgstr "A lixeira já está vazia"
+
+msgid "Could not run this command"
+msgstr "Não foi possível executar este comando"
+
+msgid "System commands"
+msgstr "Comandos do sistema"
+
+msgid "Type lock, sleep, empty recycle bin… in Tex."
+msgstr "Digite bloquear, suspender, esvaziar lixeira… no Tex."

@@ -27,7 +27,6 @@ mod shortcut;
 mod snapshot;
 mod store;
 mod store_client;
-#[allow(dead_code)]
 mod sys_cmd;
 mod theme;
 mod tools;
@@ -42,7 +41,7 @@ use std::error::Error;
 use std::io;
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::language::ColorScheme;
@@ -59,6 +58,7 @@ use tex_clipboard::{
 };
 use tex_ipc::{Filter, VolumeState, VolumeStatus};
 use tex_mask::{Builtin, GenSource};
+use tex_platform::{BinInfo, SystemAction, hibernate_allowed, recycle_bin, run_system};
 use tex_platform::{
     ClipboardWatcher, IconPixels, LocalTime, SingleInstance, catch_windows_key, foreground_window,
     local_time, lock_foreground, open_path, open_path_as_admin, paste_into, pick_file, pick_folder,
@@ -81,7 +81,8 @@ use crate::random::OsRandom;
 use crate::results::{
     Row, Selection, age, build_rows, file_icon, group_digits, header_counts, home_rows,
     nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
-    step_with_answer, suggested_flags, wants_icon, window_available, with_favorites, with_window,
+    step_with_answer, suggested_flags, system_available, wants_icon, window_available,
+    with_commands, with_favorites,
 };
 use crate::search_client::{Command, Event, Latest, SearchClient};
 use crate::settings::{
@@ -109,6 +110,7 @@ thread_local! {
     static ONBOARDING: RefCell<Option<Onboarding>> = const { RefCell::new(None) };
     static UPDATES: RefCell<Option<Updates>> = const { RefCell::new(None) };
     static PANEL: RefCell<PanelState> = RefCell::new(PanelState::default());
+    static REOPEN: RefCell<Option<(Windows, SearchClient)>> = const { RefCell::new(None) };
 }
 
 /// The Ctrl+K panel of the popup: all the actions of the selected row and the ones the filter
@@ -518,10 +520,13 @@ fn winkey_handler(windows: &Windows, client: &SearchClient) -> impl Fn() + Send 
 }
 
 fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
+    REOPEN.with_borrow_mut(|reopen| *reopen = Some((windows.clone(), client.clone())));
     popup.on_dismissed({
         let popup = popup.as_weak();
         move || {
-            if let Some(popup) = popup.upgrade() {
+            if let Some(popup) = popup.upgrade()
+                && !disarm(&popup)
+            {
                 close_popup(&popup);
             }
         }
@@ -554,6 +559,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let client = client.clone();
         move |_| {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 search(&popup, &client);
             }
         }
@@ -563,6 +569,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let client = client.clone();
         move |_| {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 search(&popup, &client);
             }
         }
@@ -571,6 +578,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move |step| {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 move_selection(&popup, step);
             }
         }
@@ -579,6 +587,9 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move |index| {
             if let Some(popup) = popup.upgrade() {
+                if index != popup.get_selected() {
+                    disarm(&popup);
+                }
                 if popup.get_mask_mode() {
                     select_mask(&popup, usize::try_from(index).ok().map(Selection::Row));
                 } else {
@@ -592,6 +603,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move || {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 if popup.get_mask_mode() {
                     if popup.get_has_mask_card() {
                         select_mask(&popup, Some(Selection::Answer));
@@ -619,12 +631,12 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
     popup.on_activate({
         let popup = popup.as_weak();
         let client = client.clone();
-        move |index, alternate| {
+        move |index, alternate, repeat| {
             if let Some(popup) = popup.upgrade() {
                 if popup.get_mask_mode() {
                     activate_mask(&popup, index, &client);
                 } else {
-                    activate(&popup, index, alternate);
+                    activate(&popup, index, alternate, repeat);
                 }
             }
         }
@@ -1694,6 +1706,7 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_calculator(search.calculator);
     window.set_suggestions(search.suggestions);
     window.set_window_commands(search.window_commands);
+    window.set_system_commands(search.system_commands);
     window.set_include_system(search.include_system);
     window.set_show_apps(search.show_apps);
     window.set_show_files(search.show_files);
@@ -1816,6 +1829,7 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
     search.calculator = window.get_calculator();
     search.suggestions = window.get_suggestions();
     search.window_commands = window.get_window_commands();
+    search.system_commands = window.get_system_commands();
     search.include_system = window.get_include_system();
     search.show_apps = window.get_show_apps();
     search.show_files = window.get_show_files();
@@ -2148,6 +2162,7 @@ fn hide_popup(popup: &Popup) {
         with_app(|app| app.closed_at = Some(Instant::now()));
     }
     leave_mask(popup);
+    disarm(popup);
     popup.invoke_close_panel();
     lock_foreground(false);
     let _ = popup.hide();
@@ -2175,12 +2190,13 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
     let seed = with_app(|app| app.mask_seed.take());
     apply_theme(windows);
     let (keep, monitor) = with_app(|app| {
-        let keep = app.closed_at.is_some_and(|closed_at| {
-            app.settings
-                .search
-                .keep_last_search
-                .keeps(closed_at, Instant::now())
-        });
+        let keep = std::mem::take(&mut app.reopen_keeps)
+            || app.closed_at.is_some_and(|closed_at| {
+                app.settings
+                    .search
+                    .keep_last_search
+                    .keeps(closed_at, Instant::now())
+            });
         (keep, app.settings.general.popup_monitor)
     });
     let keep = keep && seed.is_none() && !popup.get_query().trim().is_empty();
@@ -2231,6 +2247,7 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
     with_app(|app| {
         app.previous_foreground = previous;
         app.window_target = target.map(|info| (previous, info));
+        app.hibernate = hibernate_allowed();
     });
     if popup.show().is_err() {
         return;
@@ -2507,7 +2524,7 @@ fn toggle_favorite(popup: &Popup, index: i32) {
     let rows = popup.get_rows();
     let Some(mut row) = rows
         .row_data(index)
-        .filter(|row| !row.header && row.window_cmd < 0)
+        .filter(|row| !row.header && row.window_cmd < 0 && row.sys_cmd < 0)
     else {
         return;
     };
@@ -3039,9 +3056,11 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             );
             let favorites: Vec<&Favorite> = favorites.iter().collect();
             let rows = with_favorites(build_rows(&hits, &store_apps), &favorites, &store_apps);
-            let rows = window_rows(rows, &popup.get_query(), filter);
+            let rows = command_rows(rows, &popup.get_query(), filter);
             let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
             let selected = step_selection(&is_item, None, 1);
+            disarm(&popup);
+            ensure_bin(&popup, &rows);
             let model = result_model(&rows);
             popup.set_rows(model);
             popup.set_selected(if popup.get_answer_selected() {
@@ -3075,8 +3094,10 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
         Event::Unavailable => {
             if let Some(popup) = popup {
                 if !popup.get_mask_mode() {
-                    let rows = window_rows(Vec::new(), &popup.get_query(), current_filter(&popup));
+                    let rows = command_rows(Vec::new(), &popup.get_query(), current_filter(&popup));
                     let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
+                    disarm(&popup);
+                    ensure_bin(&popup, &rows);
                     popup.set_rows(result_model(&rows));
                     popup.set_selected(if popup.get_answer_selected() {
                         -1
@@ -3134,6 +3155,7 @@ fn window_row(command: window_cmd::Command, name: &str, hint: &str) -> ResultRow
         short_folder: hint.into(),
         tag: 3,
         window_cmd: command.index(),
+        sys_cmd: -1,
         fx,
         fy,
         fw,
@@ -3142,20 +3164,104 @@ fn window_row(command: window_cmd::Command, name: &str, hint: &str) -> ResultRow
     }
 }
 
-/// The rows of a search plus the window commands the query asks for, when they are available.
-fn window_rows(rows: Vec<Row>, query: &str, filter: Filter) -> Vec<Row> {
-    let (available, english) = with_app(|app| {
+/// The popup row of a system command. The empty bin command also carries what the bin holds,
+/// once it is known.
+fn sys_row(
+    command: sys_cmd::Command,
+    name: &str,
+    hint: &str,
+    bin: Option<BinInfo>,
+    decimal: char,
+) -> ResultRow {
+    let mut row = ResultRow {
+        title: name.into(),
+        short_folder: hint.into(),
+        tag: 4,
+        window_cmd: -1,
+        sys_cmd: command.index(),
+        ..Default::default()
+    };
+    if command == sys_cmd::Command::EmptyBin {
+        fill_bin(&mut row, bin, decimal);
+    }
+    row
+}
+
+/// Puts the recycle bin's items and size on the empty bin row.
+fn fill_bin(row: &mut ResultRow, bin: Option<BinInfo>, decimal: char) {
+    let Some(info) = bin else {
+        return;
+    };
+    if info.items == 0 {
+        row.bin_state = 1;
+        return;
+    }
+    let size = size_parts(info.bytes, decimal);
+    row.bin_state = 2;
+    row.bin_items = i32::try_from(info.items).unwrap_or(i32::MAX);
+    row.bin_size = size.value.into();
+    row.bin_unit = size.unit;
+}
+
+/// The rows of a search plus the window and system commands the query asks for, when they are
+/// available.
+fn command_rows(rows: Vec<Row>, query: &str, filter: Filter) -> Vec<Row> {
+    let (windows, system, english) = with_app(|app| {
+        let all_tab = filter == Filter::All;
         (
             window_available(
                 app.settings.search.window_commands,
-                filter == Filter::All,
+                all_tab,
                 app.window_target.is_some(),
                 false,
             ),
+            system_available(app.settings.search.system_commands, all_tab, false)
+                .then_some(app.hibernate),
             english(&app.settings),
         )
     });
-    with_window(rows, query, english, available)
+    with_commands(rows, query, english, windows, system)
+}
+
+/// Starts reading the recycle bin, once for each popup opening, when its row is about to show.
+fn ensure_bin(popup: &Popup, rows: &[Row]) {
+    let wanted = rows.iter().any(|row| {
+        matches!(
+            row,
+            Row::System {
+                command: sys_cmd::Command::EmptyBin,
+                ..
+            }
+        )
+    });
+    let generation = META.with_borrow(|cache| cache.generation());
+    if !wanted || !with_app(|app| app.bin.want(generation)) {
+        return;
+    }
+    let popup = popup.as_weak();
+    std::thread::spawn(move || {
+        let info = recycle_bin();
+        let _ = popup.upgrade_in_event_loop(move |popup| bin_loaded(&popup, generation, info));
+    });
+}
+
+/// The bin was read: shows it on the empty bin row, unless the popup was opened again meanwhile.
+fn bin_loaded(popup: &Popup, generation: u64, info: Option<BinInfo>) {
+    if META.with_borrow(|cache| cache.generation()) != generation
+        || !with_app(|app| app.bin.set(generation, info))
+    {
+        return;
+    }
+    let decimal = app::decimal_separator(with_app(|app| app.settings.general.language));
+    let rows = popup.get_rows();
+    for index in 0..rows.row_count() {
+        if let Some(mut row) = rows.row_data(index)
+            && row.sys_cmd == sys_cmd::Command::EmptyBin.index()
+        {
+            fill_bin(&mut row, info, decimal);
+            rows.set_row_data(index, row);
+        }
+    }
 }
 
 fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
@@ -3165,6 +3271,7 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
             category: category.index(),
             count: count as i32,
             window_cmd: -1,
+            sys_cmd: -1,
             ..Default::default()
         },
         Row::Window {
@@ -3172,6 +3279,20 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
             name,
             hint,
         } => window_row(*command, name, hint),
+        Row::System {
+            command,
+            name,
+            hint,
+        } => {
+            let generation = META.with_borrow(|cache| cache.generation());
+            let (bin, decimal) = with_app(|app| {
+                (
+                    app.bin.info(generation),
+                    app::decimal_separator(app.settings.general.language),
+                )
+            });
+            sys_row(*command, name, hint, bin, decimal)
+        }
         Row::Item {
             name,
             folder,
@@ -3193,6 +3314,7 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
                 favorite: with_app(|app| app.favorites.contains(path)),
                 tag: result_tag(*is_app, path),
                 window_cmd: -1,
+                sys_cmd: -1,
                 ..Default::default()
             };
             if wants_icon(path, *is_dir, *is_app) {
@@ -3282,14 +3404,112 @@ fn apply_window(popup: &Popup, index: i32) {
     }
 }
 
+/// Forgets the system command that waited for a second Enter. `true` when there was one.
+fn disarm(popup: &Popup) -> bool {
+    let was = with_app(|app| app.sys_pending.take()).is_some();
+    popup.set_armed_cmd(-1);
+    was
+}
+
+/// Enter, a double click or the panel on a system command. One that asks for confirmation is
+/// armed by the first press and runs on the next press that is not a key repeat; the others run
+/// at once. Closing the popup gives the focus back before the command runs.
+fn run_sys_row(popup: &Popup, index: i32, repeat: bool) {
+    let Some(command) =
+        row_at_index(popup, index).and_then(|row| sys_cmd::Command::from_index(row.sys_cmd))
+    else {
+        return;
+    };
+    let query = popup.get_query().to_string();
+    let press = with_app(|app| sys_cmd::press(app.sys_pending.as_ref(), command, &query, repeat));
+    match press {
+        sys_cmd::Press::Ignore => {}
+        sys_cmd::Press::Arm => {
+            let generation = META.with_borrow(|cache| cache.generation());
+            let empty = command == sys_cmd::Command::EmptyBin
+                && with_app(|app| app.bin.info(generation)).is_some_and(|info| info.items == 0);
+            if empty {
+                popup.invoke_show_toast(3);
+                return;
+            }
+            with_app(|app| {
+                app.sys_pending = Some(sys_cmd::Pending {
+                    command,
+                    armed_at_query: query,
+                });
+            });
+            popup.set_armed_cmd(command.index());
+        }
+        sys_cmd::Press::Run => {
+            disarm(popup);
+            execute_system(popup, command);
+        }
+    }
+}
+
+/// Closes the popup and runs `command`. The call goes on its own thread, since emptying the bin
+/// and telling the windows about the theme can take a while; when Windows refuses it the popup
+/// comes back with the same query and a toast.
+fn execute_system(popup: &Popup, command: sys_cmd::Command) {
+    use sys_cmd::Command;
+    let action = match command {
+        Command::OpenBin => {
+            if open_path("shell:RecycleBinFolder").is_ok() {
+                close_popup(popup);
+            } else {
+                popup.invoke_show_toast(4);
+            }
+            return;
+        }
+        Command::Lock => SystemAction::Lock,
+        Command::Sleep => SystemAction::Sleep,
+        Command::Hibernate => SystemAction::Hibernate,
+        Command::ScreenOff => SystemAction::ScreenOff,
+        Command::SignOut => SystemAction::SignOut,
+        Command::Restart => SystemAction::Restart,
+        Command::ShutDown => SystemAction::ShutDown,
+        Command::EmptyBin => SystemAction::EmptyBin,
+        Command::ToggleDark => SystemAction::ToggleDark,
+    };
+    close_popup(popup);
+    std::thread::spawn(move || {
+        if action == SystemAction::ScreenOff {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if !run_system(action) {
+            let _ = slint::invoke_from_event_loop(reopen_after_failure);
+        }
+    });
+}
+
+/// A system command failed: the popup opens again with the query it had and says so.
+fn reopen_after_failure() {
+    let Some((windows, client)) = REOPEN.with_borrow(Clone::clone) else {
+        return;
+    };
+    with_app(|app| app.reopen_keeps = true);
+    show_popup(&windows, &client);
+    if let Some(popup) = windows.popup.upgrade() {
+        popup.invoke_show_toast(4);
+    }
+}
+
 /// Opens the row, or shows it in its folder. `alternate` (Ctrl+Enter) does the action the
 /// Enter key setting does not.
-fn activate(popup: &Popup, index: i32, alternate: bool) {
-    if row_at_index(popup, index).is_some_and(|row| row.window_cmd >= 0) {
-        if !alternate {
-            apply_window(popup, index);
+fn activate(popup: &Popup, index: i32, alternate: bool, repeat: bool) {
+    if let Some(row) = row_at_index(popup, index) {
+        if row.window_cmd >= 0 {
+            if !alternate {
+                apply_window(popup, index);
+            }
+            return;
         }
-        return;
+        if row.sys_cmd >= 0 {
+            if !alternate {
+                run_sys_row(popup, index, repeat);
+            }
+            return;
+        }
     }
     let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
     open_row(popup, index, alternate != reveal_by_default);
@@ -3303,7 +3523,7 @@ fn open_row(popup: &Popup, index: i32, reveal: bool) {
     else {
         return;
     };
-    if row.header || row.window_cmd >= 0 {
+    if row.header || row.window_cmd >= 0 || row.sys_cmd >= 0 {
         return;
     }
     let reveal = reveal && !store::is_store_path(&row.path);
@@ -3341,7 +3561,8 @@ fn read_row(popup: &Popup, windows: &Windows, index: i32) {
 
 /// Ctrl+Shift+C or the panel: copies the full path and keeps the popup open.
 fn copy_path(popup: &Popup, index: i32) {
-    let Some(row) = row_at_index(popup, index).filter(|row| !row.store && row.window_cmd < 0)
+    let Some(row) = row_at_index(popup, index)
+        .filter(|row| !row.store && row.window_cmd < 0 && row.sys_cmd < 0)
     else {
         return;
     };
@@ -3352,7 +3573,8 @@ fn copy_path(popup: &Popup, index: i32) {
 
 /// The panel's "Copy name": the file name with its extension, or the title when the path has none.
 fn copy_name(popup: &Popup, index: i32) {
-    let Some(row) = row_at_index(popup, index).filter(|row| !row.store && row.window_cmd < 0)
+    let Some(row) = row_at_index(popup, index)
+        .filter(|row| !row.store && row.window_cmd < 0 && row.sys_cmd < 0)
     else {
         return;
     };
@@ -3431,7 +3653,7 @@ fn open_actions(popup: &Popup) {
         favorite: row.favorite,
         suggested: row.suggested,
         window_cmd: row.window_cmd >= 0,
-        ..Default::default()
+        sys_cmd: row.sys_cmd >= 0,
     };
     let reveal_first = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
     let entries = actions::popup_actions(&facts, reveal_first);
@@ -3492,6 +3714,7 @@ fn run_action(popup: &Popup, windows: &Windows, index: i32) {
         Some(actions::Action::ToggleFavorite) => toggle_favorite(popup, selected),
         Some(actions::Action::RemoveSuggestion) => remove_suggestion(popup, selected),
         Some(actions::Action::Apply) => apply_window(popup, selected),
+        Some(actions::Action::Run) => run_sys_row(popup, selected, false),
         _ => {}
     }
 }

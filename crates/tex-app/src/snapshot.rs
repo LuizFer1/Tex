@@ -12,12 +12,14 @@ use slint::platform::software_renderer::{
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tex_clipboard::{Rgba, encode_png};
-use tex_platform::LocalTime;
+use tex_platform::{BinInfo, LocalTime};
 
 use crate::favorites::Favorite;
 use crate::history::{day_starts_through, size_parts, when_parts};
 use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
-use crate::results::{Row, file_icon, header_counts, home_rows, readable, short_path, with_window};
+use crate::results::{
+    Row, file_icon, header_counts, home_rows, readable, short_path, with_commands, with_window,
+};
 use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings};
 use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
@@ -108,12 +110,14 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 9] = [
+    let screens: [(&str, Screen); 11] = [
         ("popup-busca", search_screen),
         ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
         ("popup-janela", window_screen),
+        ("popup-sistema", system_screen),
+        ("popup-sistema-armado", armed_screen),
         ("historico", history_screen),
         ("historico-acoes", history_actions_screen),
         ("config-geral", settings_screen),
@@ -262,6 +266,7 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 category: category.index(),
                 count: count as i32,
                 window_cmd: -1,
+                sys_cmd: -1,
                 ..Default::default()
             },
             Row::Window {
@@ -269,6 +274,17 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 name,
                 hint,
             } => crate::window_row(*command, name, hint),
+            Row::System {
+                command,
+                name,
+                hint,
+            } => {
+                let bin = BinInfo {
+                    items: 23,
+                    bytes: 1_288_490_189,
+                };
+                crate::sys_row(*command, name, hint, Some(bin), ',')
+            }
             Row::Item {
                 name,
                 folder,
@@ -288,6 +304,7 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 suggested: suggested.get(index).copied().unwrap_or(false),
                 tag: crate::result_tag(*is_app, path),
                 window_cmd: -1,
+                sys_cmd: -1,
                 ..Default::default()
             },
         })
@@ -457,6 +474,38 @@ fn window_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let rows = with_window(Vec::new(), "janela", false, true);
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
+    popup_frame(&popup, design)
+}
+
+fn system_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    popup.set_query("sistema".into());
+    popup.set_expanded(true);
+    let rows = with_commands(Vec::new(), "sistema", false, false, Some(true));
+    popup.set_rows(result_model(&rows, &[], &[]));
+    popup.set_selected(item_paths(&rows)[0] as i32);
+    popup_frame(&popup, design)
+}
+
+fn armed_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    popup.set_query("desligar".into());
+    popup.set_expanded(true);
+    let start_menu = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
+    let rows = vec![
+        Row::Header(crate::results::Category::Apps),
+        item("Desligar Wi-Fi", start_menu, false, true),
+        Row::Header(crate::results::Category::Files),
+        item("desligar-servidor.ps1", "D:\\Scripts\\infra", false, false),
+        item("como-desligar.md", "D:\\Notas\\2026", false, false),
+        item("desligamento-jan.xlsx", "C:\\RH\\2026", false, false),
+    ];
+    let rows = with_commands(rows, "desligar", false, false, Some(true));
+    popup.set_rows(result_model(&rows, &[], &[]));
+    popup.set_selected(item_paths(&rows)[0] as i32);
+    popup.set_armed_cmd(crate::sys_cmd::Command::ShutDown.index());
     popup_frame(&popup, design)
 }
 

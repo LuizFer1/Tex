@@ -13,6 +13,7 @@ use crate::favorites::{self, Favorites, Shown};
 use crate::search_client::SearchOptions;
 use crate::settings::{self, Language, Search, Settings, Theme};
 use crate::shortcut::Shortcut;
+use crate::sys_cmd;
 use crate::usage::{self, Usage};
 
 /// Everything the UI thread changes at run time: the settings and what applies them.
@@ -32,6 +33,14 @@ pub struct AppState {
     pub window_target: Option<(isize, WindowInfo)>,
     /// Where each window was before the last command, for "restore".
     pub window_before: HashMap<isize, Rect>,
+    /// The system command whose row waits for a second Enter.
+    pub sys_pending: Option<sys_cmd::Pending>,
+    /// The recycle bin's size, read once per popup opening.
+    pub bin: sys_cmd::BinCache,
+    /// Whether the machine can hibernate, read when the popup opens.
+    pub hibernate: bool,
+    /// Set when a system command failed, so the popup comes back with the same query.
+    pub reopen_keeps: bool,
     pub theme_preview: Option<Theme>,
     pub mask_mode: bool,
     pub mask_clips: Vec<String>,
@@ -96,6 +105,10 @@ impl AppState {
             previous_foreground: 0,
             window_target: None,
             window_before: HashMap::new(),
+            sys_pending: None,
+            bin: sys_cmd::BinCache::default(),
+            hibernate: false,
+            reopen_keeps: false,
             theme_preview: None,
             mask_mode: false,
             mask_clips: Vec::new(),

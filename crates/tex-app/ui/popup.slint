@@ -22,7 +22,7 @@ export struct ResultRow {
     // 0 none, 1 now, 2 minutes, 3 hours, 4 yesterday, 5 days, 6 month * 100 + day, 7 year * 100 + month
     age-kind: int,
     age-value: int,
-    // 0 none, 1 App, 2 Store, 3 Window
+    // 0 none, 1 App, 2 Store, 3 Window, 4 System
     tag: int,
     // The index of the window command, -1 when the row is not one; fx..fh are the part of the
     // work area it takes, from 0 to 1.
@@ -31,6 +31,13 @@ export struct ResultRow {
     fy: float,
     fw: float,
     fh: float,
+    // The index of the system command, -1 when the row is not one.
+    sys-cmd: int,
+    // What the recycle bin holds, for the empty bin command: 0 unknown, 1 empty, 2 with items.
+    bin-state: int,
+    bin-items: int,
+    bin-size: string,
+    bin-unit: int,
 }
 
 export struct CalcAnswer {
@@ -389,9 +396,13 @@ component ResultItem inherits Rectangle {
     callback star-clicked();
     callback remove-clicked();
     in property <string> window-title;
+    // The row is a system command that waits for a second Enter.
+    in property <bool> armed;
 
-    property <string> group-title: root.item.category == 5 ? @tr("Window · {0}", root.window-title) : root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
-    property <color> type-color: root.item.is-app || root.item.window-cmd >= 0 ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
+    property <string> armed-title: root.item.sys-cmd == 4 ? @tr("Press Enter again to sign out") : root.item.sys-cmd == 5 ? @tr("Press Enter again to restart") : root.item.sys-cmd == 6 ? @tr("Press Enter again to shut down") : @tr("Press Enter again to empty the recycle bin");
+    property <string> detail-text: root.item.bin-state == 1 ? @tr("empty") : root.item.bin-state == 2 ? @tr("{0} items · {1}", root.item.bin-items, HistoryText.size-text(root.item.bin-size, root.item.bin-unit)) : "";
+    property <string> group-title: root.item.category == 6 ? @tr("System") : root.item.category == 5 ? @tr("Window · {0}", root.window-title) : root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
+    property <color> type-color: root.armed ? Tokens.danger : root.item.is-app || root.item.window-cmd >= 0 || root.item.sys-cmd >= 0 ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
     property <int> age-value: root.item.age-value;
     property <string> age-text: root.item.age-kind == 1 ? @tr("now") : root.item.age-kind == 2 ? @tr("{0} min ago", root.age-value) : root.item.age-kind == 3 ? @tr("{0} h ago", root.age-value) : root.item.age-kind == 4 ? @tr("yesterday") : root.item.age-kind == 5 ? @tr("{0} days", root.age-value) : root.item.age-kind == 6 ? Math.mod(root.age-value, 100) + " " + HistoryText.month(Math.floor(root.age-value / 100)) : root.item.age-kind == 7 ? HistoryText.month(Math.mod(root.age-value, 100)) + " " + Math.floor(root.age-value / 100) : "";
 
@@ -443,8 +454,10 @@ component ResultItem inherits Rectangle {
         x: 8px;
         width: parent.width - 16px;
         border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-        background: root.selected ? Tokens.selection : transparent;
-        if root.selected: SelectionRing {}
+        background: root.armed ? Tokens.danger-bg : root.selected ? Tokens.selection : transparent;
+        border-width: root.armed ? Tokens.border-control : 0px;
+        border-color: Tokens.danger;
+        if root.selected && !root.armed: SelectionRing {}
 
         property <length> icon-size: Tokens.glass ? 26px : 20px;
         property <length> text-x: 12px + self.icon-size + 12px;
@@ -489,7 +502,13 @@ component ResultItem inherits Rectangle {
                     background: Tokens.glass ? Tokens.type-app : root.selected ? Tokens.selected-ink : Tokens.action;
                 }
             }
-            if !root.item.has-icon && root.item.window-cmd < 0: Icon {
+            if root.item.sys-cmd >= 0: Icon {
+                width: 15px;
+                height: 15px;
+                source: Icons.sys-kind(root.item.sys-cmd);
+                tint: root.armed ? Tokens.danger : root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
+            }
+            if !root.item.has-icon && root.item.window-cmd < 0 && root.item.sys-cmd < 0: Icon {
                 width: 17px;
                 height: 17px;
                 source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
@@ -500,10 +519,10 @@ component ResultItem inherits Rectangle {
             x: parent.text-x;
             width: parent.title-width;
             height: parent.height;
-            text: root.item.title;
+            text: root.armed ? root.armed-title : root.item.title;
             font-size: Tokens.size-result;
-            font-weight: Tokens.weight-result;
-            color: root.selected ? Tokens.selected-ink : Tokens.ink;
+            font-weight: root.armed ? 700 : Tokens.weight-result;
+            color: root.armed ? Tokens.danger-hover : root.selected ? Tokens.selected-ink : Tokens.ink;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -511,7 +530,7 @@ component ResultItem inherits Rectangle {
             x: parent.text-x + parent.title-width + 12px;
             width: max(0px, parent.text-width - parent.title-width - 12px);
             height: parent.height;
-            text: root.item.short-folder;
+            text: root.armed ? "" : root.item.short-folder;
             font-family: Tokens.mono-font;
             font-size: Tokens.size-meta;
             color: root.selected ? Tokens.selected-muted : Tokens.muted;
@@ -523,6 +542,13 @@ component ResultItem inherits Rectangle {
             height: parent.height;
             x: parent.width - 12px - self.width;
             spacing: 8px;
+            if root.detail-text != "": Text {
+                text: root.detail-text;
+                font-size: Tokens.size-meta;
+                font-weight: 600;
+                color: root.selected && !root.armed ? Tokens.selected-muted : Tokens.muted;
+                vertical-alignment: center;
+            }
             if root.item.tag != 0: Rectangle {
                 width: tag-text.preferred-width + 14px;
                 Rectangle {
@@ -532,7 +558,7 @@ component ResultItem inherits Rectangle {
                     border-width: Tokens.border-control;
                     border-color: Tokens.tag-ring;
                     tag-text := Text {
-                        text: root.item.tag == 3 ? @tr("Window") : root.item.tag == 2 ? @tr("Store") : @tr("App");
+                        text: root.item.tag == 4 ? @tr("System") : root.item.tag == 3 ? @tr("Window") : root.item.tag == 2 ? @tr("Store") : @tr("App");
                         font-size: 11px;
                         font-weight: 800;
                         color: Tokens.tag-ink;
@@ -547,7 +573,7 @@ component ResultItem inherits Rectangle {
                 color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
             }
-            if root.item.window-cmd < 0: Rectangle {
+            if root.item.window-cmd < 0 && root.item.sys-cmd < 0: Rectangle {
                 width: 22px;
                 Icon {
                     width: 14px;
@@ -588,7 +614,7 @@ component ResultItem inherits Rectangle {
                 Icon {
                     width: 14px;
                     source: Icons.enter;
-                    tint: root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
+                    tint: root.armed ? Tokens.danger : root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
                 }
             }
         }
@@ -628,6 +654,8 @@ export component Popup inherits Window {
     in property <int> hour;
     // The title of the window the commands act on, for the header of their group.
     in property <string> window-title;
+    // The index of the system command waiting for a second Enter, -1 when none.
+    in property <int> armed-cmd: -1;
     property <length> answer-height: (root.has-answer || root.has-mask-card) ? 64px : 0px;
     property <length> banner-height: Tokens.glass && root.home && root.rows.length > 0 ? 98px : 0px;
     property <bool> has-selected: root.selected >= 0 && root.selected < root.rows.length && !root.rows[root.selected].header;
@@ -646,20 +674,21 @@ export component Popup inherits Window {
     in property <[PanelRow]> panel-rows;
     in property <string> panel-title;
     in-out property <bool> panel-open: false;
-    // 0 nothing, 1 app, 2 Store app, 3 file, 4 folder, 5 calculator result, 6 mask, 7 generator, 8 window command.
-    out property <int> context-kind: root.mask-mode ? (root.mask-card.generated || root.mask-action == 3 || root.mask-action == 4 ? 7 : 6) : root.answer-selected ? 5 : !root.has-selected ? 0 : root.rows[root.selected].window-cmd >= 0 ? 8 : root.rows[root.selected].store ? 2 : root.rows[root.selected].is-app ? 1 : root.rows[root.selected].is-dir ? 4 : 3;
-    property <string> context-text: root.context-kind == 1 ? @tr("App") : root.context-kind == 2 ? @tr("Store") : root.context-kind == 3 ? @tr("File") : root.context-kind == 4 ? @tr("Folder") : root.context-kind == 5 ? @tr("Result") : root.context-kind == 6 ? @tr("Mask") : root.context-kind == 7 ? @tr("Generator") : root.context-kind == 8 ? @tr("Window") : "";
+    // 0 nothing, 1 app, 2 Store app, 3 file, 4 folder, 5 calculator result, 6 mask, 7 generator, 8 window command, 9 system command.
+    out property <int> context-kind: root.mask-mode ? (root.mask-card.generated || root.mask-action == 3 || root.mask-action == 4 ? 7 : 6) : root.answer-selected ? 5 : !root.has-selected ? 0 : root.rows[root.selected].window-cmd >= 0 ? 8 : root.rows[root.selected].sys-cmd >= 0 ? 9 : root.rows[root.selected].store ? 2 : root.rows[root.selected].is-app ? 1 : root.rows[root.selected].is-dir ? 4 : 3;
+    property <string> context-text: root.context-kind == 1 ? @tr("App") : root.context-kind == 2 ? @tr("Store") : root.context-kind == 3 ? @tr("File") : root.context-kind == 4 ? @tr("Folder") : root.context-kind == 5 ? @tr("Result") : root.context-kind == 6 ? @tr("Mask") : root.context-kind == 7 ? @tr("Generator") : root.context-kind == 8 ? @tr("Window") : root.context-kind == 9 ? @tr("System") : "";
     property <bool> has-panel: !root.mask-mode && !root.answer-selected && root.has-selected;
-    property <bool> can-copy-path: root.has-panel && !root.rows[root.selected].store && root.rows[root.selected].window-cmd < 0;
+    property <bool> can-copy-path: root.has-panel && !root.rows[root.selected].store && root.rows[root.selected].window-cmd < 0 && root.rows[root.selected].sys-cmd < 0;
     property <bool> can-admin: root.has-panel && root.rows[root.selected].is-app && !root.rows[root.selected].store;
-    property <string> primary-label: root.mask-mode ? (root.mask-action == 1 ? @tr("Copy") : root.mask-action == 2 || root.mask-action == 4 ? @tr("Choose") : root.mask-action == 3 ? @tr("Generate again") : "") : root.answer-selected ? @tr("Copy") : !root.has-selected ? "" : root.context-kind == 8 ? @tr("Apply") : root.enter-reveals && !root.rows[root.selected].store ? @tr("Show in folder") : @tr("Open");
+    property <string> primary-label: root.mask-mode ? (root.mask-action == 1 ? @tr("Copy") : root.mask-action == 2 || root.mask-action == 4 ? @tr("Choose") : root.mask-action == 3 ? @tr("Generate again") : "") : root.answer-selected ? @tr("Copy") : !root.has-selected ? "" : root.context-kind == 8 ? @tr("Apply") : root.context-kind == 9 ? (root.armed-cmd >= 0 ? @tr("Confirm") : @tr("Run")) : root.enter-reveals && !root.rows[root.selected].store ? @tr("Show in folder") : @tr("Open");
 
     callback dismissed();
     callback query-edited(string);
     callback filter-changed(int);
     callback step(int);
     callback select(int);
-    callback activate(int, bool);
+    // The bool arguments: Ctrl was held, the key was auto-repeating.
+    callback activate(int, bool, bool);
     callback read(int);
     callback open-settings();
     callback select-answer();
@@ -699,9 +728,9 @@ export component Popup inherits Window {
         }
     }
 
-    // 0 path copied, 1 name copied, 2 window not moved.
+    // 0 path copied, 1 name copied, 2 window not moved, 3 recycle bin empty, 4 command failed.
     public function show-toast(kind: int) {
-        bar.show-toast(kind == 0 ? @tr("Path copied") : kind == 1 ? @tr("Name copied") : @tr("Could not move this window"));
+        bar.show-toast(kind == 0 ? @tr("Path copied") : kind == 1 ? @tr("Name copied") : kind == 2 ? @tr("Could not move this window") : kind == 3 ? @tr("The recycle bin is already empty") : @tr("Could not run this command"));
     }
 
     function open-panel() {
@@ -783,7 +812,7 @@ export component Popup inherits Window {
                 } else if event.modifiers.shift {
                     root.read(root.selected);
                 } else {
-                    root.activate(root.selected, event.modifiers.control);
+                    root.activate(root.selected, event.modifiers.control, event.repeat);
                 }
                 return accept;
             }
@@ -795,7 +824,7 @@ export component Popup inherits Window {
                 root.set-filter(root.next-filter(3));
                 return accept;
             }
-            if (event.text == "d" || event.text == "D") && event.modifiers.control && !root.mask-mode && !root.answer-selected && root.context-kind != 8 {
+            if (event.text == "d" || event.text == "D") && event.modifiers.control && !root.mask-mode && !root.answer-selected && root.context-kind != 8 && root.context-kind != 9 {
                 root.toggle-favorite(root.selected);
                 return accept;
             }
@@ -980,11 +1009,12 @@ export component Popup inherits Window {
                                 item: row;
                                 window-title: root.window-title;
                                 selected: index == root.selected;
+                                armed: index == root.selected && root.armed-cmd >= 0 && row.sys-cmd == root.armed-cmd;
                                 clicked => {
                                     root.select(index);
                                 }
                                 double-clicked => {
-                                    root.activate(index, false);
+                                    root.activate(index, false, false);
                                 }
                                 hovered => {
                                     if index != root.selected {
@@ -1006,7 +1036,7 @@ export component Popup inherits Window {
                                     root.select(index);
                                 }
                                 double-clicked => {
-                                    root.activate(index, false);
+                                    root.activate(index, false, false);
                                 }
                                 hovered => {
                                     if index != root.selected && row.kind != 3 {
@@ -1062,6 +1092,7 @@ export component Popup inherits Window {
                 status: root.status-text;
                 status-kind: root.service-unavailable || root.status-failed != "" ? 1 : 0;
                 primary-label: root.primary-label;
+                confirming: root.armed-cmd >= 0 && root.context-kind == 9;
                 primary-keys: ["↵"];
                 has-panel: root.has-panel;
                 panel-open: root.panel-open;

@@ -65,6 +65,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> calculator;
     in-out property <bool> suggestions;
     in-out property <bool> window-commands;
+    in-out property <bool> system-commands;
     in property <[DriveRow]> drives;
     in property <bool> drives-unavailable;
 
@@ -889,6 +890,17 @@ export component SettingsWindow inherits Window {
                                         Toggle {
                                             label: @tr("Window commands");
                                             checked <=> root.window-commands;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("System commands");
+                                        description: @tr("Type lock, sleep, empty recycle bin… in Tex.");
+                                        Toggle {
+                                            label: @tr("System commands");
+                                            checked <=> root.system-commands;
                                             toggled => {
                                                 root.edited();
                                             }

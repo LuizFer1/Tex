@@ -61,6 +61,7 @@ pub struct Search {
     pub calculator: bool,
     pub suggestions: bool,
     pub window_commands: bool,
+    pub system_commands: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -185,6 +186,7 @@ impl Default for Search {
             calculator: true,
             suggestions: true,
             window_commands: true,
+            system_commands: true,
         }
     }
 }
@@ -329,6 +331,7 @@ impl Settings {
                 calculator: field(search, "calculator").unwrap_or(s.calculator),
                 suggestions: field(search, "suggestions").unwrap_or(s.suggestions),
                 window_commands: field(search, "window_commands").unwrap_or(s.window_commands),
+                system_commands: field(search, "system_commands").unwrap_or(s.system_commands),
             },
             clipboard: Clipboard {
                 hotkey: field(clipboard, "hotkey").unwrap_or(c.hotkey),
@@ -746,6 +749,23 @@ calculator = false
         assert!(!settings.search.window_commands);
         let saved = Settings::from_toml(&settings.to_toml()).unwrap();
         assert!(!saved.search.window_commands);
+    }
+
+    #[test]
+    fn system_commands_are_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().search.system_commands);
+        assert!(Settings::from_toml("").unwrap().search.system_commands);
+        assert!(
+            Settings::from_toml("[search]\nwindow_commands = false\n")
+                .unwrap()
+                .search
+                .system_commands
+        );
+        let settings = Settings::from_toml("[search]\nsystem_commands = false\n").unwrap();
+        assert!(!settings.search.system_commands);
+        assert!(settings.search.window_commands);
+        let saved = Settings::from_toml(&settings.to_toml()).unwrap();
+        assert!(!saved.search.system_commands);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::history::days_since_epoch;
 
 use crate::favorites::Favorite;
 use crate::store::display_name;
-use crate::window_cmd;
+use crate::{sys_cmd, window_cmd};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -15,6 +15,7 @@ pub enum Category {
     Favorites,
     Suggestions,
     Window,
+    System,
 }
 
 impl Category {
@@ -26,6 +27,7 @@ impl Category {
             Category::Favorites => 3,
             Category::Suggestions => 4,
             Category::Window => 5,
+            Category::System => 6,
         }
     }
 }
@@ -43,6 +45,12 @@ pub enum Row {
     /// A window command: its title in the interface language and the name in the other one.
     Window {
         command: window_cmd::Command,
+        name: String,
+        hint: String,
+    },
+    /// A system command, named like a window command.
+    System {
+        command: sys_cmd::Command,
         name: String,
         hint: String,
     },
@@ -65,35 +73,75 @@ pub fn window_available(
     enabled && all_tab && has_target && !command_mode
 }
 
-/// Adds the window commands that fit `query` to `rows` (the rows are not counted in the search
-/// limit). With any command matched by its whole name, or the keyword, the group goes on top,
-/// those commands first; otherwise it goes after the favorites and apps, before folders and files.
+/// Whether the system commands may show: the setting is on, the All tab is open and the query is
+/// not a mask or generator command.
+pub fn system_available(enabled: bool, all_tab: bool, command_mode: bool) -> bool {
+    enabled && all_tab && !command_mode
+}
+
+/// Adds the window commands that fit `query` to `rows`; see [`with_commands`].
 pub fn with_window(rows: Vec<Row>, query: &str, english: bool, available: bool) -> Vec<Row> {
-    let mut found = if available {
+    with_commands(rows, query, english, available, None)
+}
+
+/// Adds the window commands (when `windows`) and the system commands (when `system` holds whether
+/// hibernation is allowed) that fit `query` to `rows`; their rows are not counted in the search
+/// limit. A group with any command matched by its whole name, or the keyword, goes on top, those
+/// commands first, the system group before the window one; otherwise it goes after the favorites
+/// and apps, before folders and files, the system group before the window one.
+pub fn with_commands(
+    rows: Vec<Row>,
+    query: &str,
+    english: bool,
+    windows: bool,
+    system: Option<bool>,
+) -> Vec<Row> {
+    let mut windows_found = if windows {
         window_cmd::matching(query)
     } else {
         Vec::new()
     };
-    if found.is_empty() {
+    let mut system_found =
+        system.map_or_else(Vec::new, |hibernate| sys_cmd::matching(query, hibernate));
+    windows_found.sort_by_key(|(_, matched)| !matched.full);
+    system_found.sort_by_key(|(_, matched)| !matched.full);
+    let mut groups: Vec<(bool, Vec<Row>)> = Vec::new();
+    if let Some((_, first)) = system_found.first().copied() {
+        let mut group = vec![Row::Header(Category::System)];
+        group.extend(system_found.into_iter().map(|(command, _)| Row::System {
+            command,
+            name: command.title(english),
+            hint: command.hint(english).to_owned(),
+        }));
+        groups.push((first.full, group));
+    }
+    if let Some((_, first)) = windows_found.first().copied() {
+        let mut group = vec![Row::Header(Category::Window)];
+        group.extend(windows_found.into_iter().map(|(command, _)| Row::Window {
+            command,
+            name: command.title(english),
+            hint: command.hint(english).to_owned(),
+        }));
+        groups.push((first.full, group));
+    }
+    place(rows, groups)
+}
+
+/// Puts each command group, given as (goes on top, rows), in `rows`: the ones that go on top first,
+/// the others after the favorites and apps, before folders and files, each in the order given.
+fn place(rows: Vec<Row>, groups: Vec<(bool, Vec<Row>)>) -> Vec<Row> {
+    if groups.is_empty() {
         return rows;
     }
-    found.sort_by_key(|(_, matched)| !matched.full);
-    let on_top = found[0].1.full;
-    let mut group = vec![Row::Header(Category::Window)];
-    group.extend(found.into_iter().map(|(command, _)| Row::Window {
-        command,
-        name: command.title(english),
-        hint: command.hint(english).to_owned(),
-    }));
-    let at = if on_top {
-        0
-    } else {
-        rows.iter()
-            .position(|row| matches!(row, Row::Header(Category::Folders | Category::Files)))
-            .unwrap_or(rows.len())
-    };
-    let mut out = rows;
-    out.splice(at..at, group);
+    let (top, rest): (Vec<_>, Vec<_>) = groups.into_iter().partition(|(on_top, _)| *on_top);
+    let at = rows
+        .iter()
+        .position(|row| matches!(row, Row::Header(Category::Folders | Category::Files)))
+        .unwrap_or(rows.len());
+    let mut out: Vec<Row> = top.into_iter().flat_map(|(_, group)| group).collect();
+    out.extend(rows[..at].iter().cloned());
+    out.extend(rest.into_iter().flat_map(|(_, group)| group));
+    out.extend(rows[at..].iter().cloned());
     out
 }
 
@@ -186,7 +234,7 @@ pub fn suggested_flags(rows: &[Row]) -> Vec<bool> {
                 false
             }
             Row::Item { .. } => inside,
-            Row::Window { .. } => false,
+            Row::Window { .. } | Row::System { .. } => false,
         })
         .collect()
 }
@@ -445,7 +493,7 @@ pub fn header_counts(rows: &[Row]) -> Vec<usize> {
                 .iter()
                 .take_while(|row| row.is_item())
                 .count(),
-            Row::Item { .. } | Row::Window { .. } => 0,
+            Row::Item { .. } | Row::Window { .. } | Row::System { .. } => 0,
         })
         .collect()
 }
@@ -880,7 +928,9 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 Row::Header(category) => format!("#{}", category.index()),
-                Row::Item { name, .. } | Row::Window { name, .. } => name.clone(),
+                Row::Item { name, .. } | Row::Window { name, .. } | Row::System { name, .. } => {
+                    name.clone()
+                }
             })
             .collect()
     }
@@ -1176,5 +1226,136 @@ mod tests {
         assert!(!window_available(true, false, true, false));
         assert!(!window_available(true, true, false, false));
         assert!(!window_available(true, true, true, true));
+    }
+
+    #[test]
+    fn the_system_keyword_puts_every_command_on_top() {
+        let rows = with_commands(found(), "sistema", false, true, Some(true));
+        assert_eq!(rows[0], Row::Header(Category::System));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::System,
+                Category::Apps,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 10 + 3);
+        let rows = with_commands(found(), "sistema", false, true, Some(false));
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 9 + 3);
+    }
+
+    fn system_commands(rows: &[Row]) -> Vec<sys_cmd::Command> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::System { command, .. } => Some(*command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_whole_system_name_goes_on_top_with_the_whole_matches_first() {
+        let rows = with_commands(found(), "desligar", false, true, Some(true));
+        assert_eq!(headers(&rows)[0], Category::System);
+        assert_eq!(
+            system_commands(&rows),
+            [sys_cmd::Command::ShutDown, sys_cmd::Command::ScreenOff]
+        );
+    }
+
+    #[test]
+    fn a_partial_system_name_goes_after_the_apps_and_before_folders() {
+        let rows = with_commands(found(), "bloq", false, true, Some(true));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::System,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(system_commands(&rows), [sys_cmd::Command::Lock]);
+    }
+
+    #[test]
+    fn partial_system_commands_come_before_partial_window_commands() {
+        let rows = with_commands(found(), "res", false, true, Some(true));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::System,
+                Category::Window,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+    }
+
+    #[test]
+    fn the_system_group_leads_the_top_groups() {
+        let group = |category, name: &str| {
+            vec![
+                Row::Header(category),
+                Row::System {
+                    command: sys_cmd::Command::Lock,
+                    name: name.to_owned(),
+                    hint: String::new(),
+                },
+            ]
+        };
+        let rows = place(
+            found(),
+            vec![
+                (true, group(Category::System, "s")),
+                (true, group(Category::Window, "w")),
+            ],
+        );
+        assert_eq!(headers(&rows)[..2], [Category::System, Category::Window]);
+        let rows = place(
+            found(),
+            vec![
+                (false, group(Category::System, "s")),
+                (true, group(Category::Window, "w")),
+            ],
+        );
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Window,
+                Category::Apps,
+                Category::System,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+    }
+
+    #[test]
+    fn the_system_commands_need_every_condition() {
+        assert!(system_available(true, true, false));
+        assert!(!system_available(false, true, false));
+        assert!(!system_available(true, false, false));
+        assert!(!system_available(true, true, true));
+        assert_eq!(Category::System.index(), 6);
+    }
+
+    #[test]
+    fn the_system_group_counts_its_own_rows_and_leaves_the_others() {
+        let before = found();
+        let rows = with_commands(before.clone(), "sistema", false, true, Some(true));
+        let header = rows
+            .iter()
+            .position(|row| *row == Row::Header(Category::System))
+            .unwrap();
+        assert_eq!(header_counts(&rows)[header], 10);
+        let others: Vec<Row> = rows
+            .into_iter()
+            .filter(|row| !matches!(row, Row::System { .. } | Row::Header(Category::System)))
+            .collect();
+        assert_eq!(others, before);
     }
 }
