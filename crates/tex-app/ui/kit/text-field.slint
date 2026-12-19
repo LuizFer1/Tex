@@ -60,7 +60,7 @@ export component TextField inherits Rectangle {
         font-weight: root.font-weight;
         font-family: root.mono ? Tokens.mono-font : Tokens.ui-font;
         color: Tokens.ink;
-        selection-background-color: Tokens.selection;
+        selection-background-color: Tokens.highlight-row;
         selection-foreground-color: Tokens.ink;
         accessible-label: root.placeholder;
         edited => {
@@ -104,7 +104,7 @@ export component TextArea inherits Rectangle {
             font-family: Tokens.mono-font;
             font-size: Tokens.size-body;
             color: Tokens.ink;
-            selection-background-color: Tokens.selection;
+            selection-background-color: Tokens.highlight-row;
             selection-foreground-color: Tokens.ink;
             cursor-position-changed(cpos) => {
                 if cpos.y + flick.content-y < 0px {

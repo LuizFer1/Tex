@@ -1353,7 +1353,7 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_danger_bg(rgb(c.danger_bg));
     tokens.set_on_action(rgb(c.on_action));
     tokens.set_on_action_muted(rgb(c.on_action_muted));
-    tokens.set_selection(rgb(c.selection));
+    tokens.set_highlight_row(rgb(c.highlight_row));
     tokens.set_type_file(rgb(c.type_file));
     tokens.set_type_folder(rgb(c.type_folder));
     tokens.set_type_image(rgb(c.type_image));

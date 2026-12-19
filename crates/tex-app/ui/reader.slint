@@ -730,7 +730,7 @@ export component ReaderWindow inherits Window {
                             property <bool> is-target: index == root.jump-target;
                             property <bool> in-view: self.y + blocks-list.content-y + self.height > 0px && self.y + blocks-list.content-y < blocks-list.visible-height;
                             height: view.preferred-height;
-                            background: index == root.current-row ? Tokens.selection : transparent;
+                            background: index == root.current-row ? Tokens.highlight-row : transparent;
                             init => {
                                 if self.is-target {
                                     root.reveal-block(self.y);
@@ -759,7 +759,7 @@ export component ReaderWindow inherits Window {
                             property <bool> is-target: index == root.jump-target;
                             width: lines-list.content-width;
                             height: line-text.preferred-height;
-                            background: index == root.current-row ? Tokens.selection : transparent;
+                            background: index == root.current-row ? Tokens.highlight-row : transparent;
                             init => {
                                 if self.is-target {
                                     root.reveal-line(self.y);
