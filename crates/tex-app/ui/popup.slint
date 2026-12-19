@@ -545,9 +545,13 @@ component ResultItem inherits Rectangle {
         x: 8px;
         width: parent.width - 16px;
         border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-        background: root.armed ? Tokens.danger-bg : transparent;
-        border-width: root.armed ? Tokens.border-control : 0px;
-        border-color: Tokens.danger;
+        background: root.armed ? Tokens.danger-bg : Tokens.danger-bg.transparentize(1);
+        border-width: Tokens.border-control;
+        border-color: root.armed ? Tokens.danger : Tokens.danger.transparentize(1);
+        animate background, border-color {
+            duration: root.armed ? Tokens.motion : 0ms;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
 
         property <length> icon-size: Tokens.glass ? 26px : 20px;
         property <length> text-x: 12px + self.icon-size + 12px;
@@ -574,6 +578,23 @@ component ResultItem inherits Rectangle {
             if root.item.window-cmd >= 0: Rectangle {
                 width: 16px;
                 height: 16px;
+                // 0 paints the whole frame and 1 the command's part. A key landing on the row sets it
+                // to 0 and back in one turn, after a read, so it grows from the frame to the part.
+                property <bool> reaching;
+                property <float> reach: self.reaching ? 0 : 1;
+                property <bool> chosen: root.selected;
+                animate reach {
+                    duration: self.reaching ? 0ms : Tokens.motion;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+                changed chosen => {
+                    if self.chosen && root.slide {
+                        self.reaching = true;
+                        if self.reach >= 0 {
+                            self.reaching = false;
+                        }
+                    }
+                }
                 Rectangle {
                     x: 1.5px;
                     y: 2.5px;
@@ -588,10 +609,10 @@ component ResultItem inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    x: 2.5px + root.item.fx * 11px;
-                    y: 3.5px + root.item.fy * 9px;
-                    width: root.item.fw * 11px;
-                    height: root.item.fh * 9px;
+                    x: 2.5px + parent.reach * root.item.fx * 11px;
+                    y: 3.5px + parent.reach * root.item.fy * 9px;
+                    width: (1 - parent.reach) * 11px + parent.reach * root.item.fw * 11px;
+                    height: (1 - parent.reach) * 9px + parent.reach * root.item.fh * 9px;
                     border-radius: 1px;
                     background: Tokens.glass ? Tokens.type-app : root.selected ? Tokens.selected-ink : Tokens.action;
                     animate background {
@@ -1197,7 +1218,8 @@ export component Popup inherits Window {
                             height: root.row-height;
                             top: root.selection-top;
                             slide: root.keyboard;
-                            shown: (root.has-selected && !root.armed-row) || root.mask-selected;
+                            shown: root.has-selected || root.mask-selected;
+                            armed: root.armed-row;
                         }
 
                         rows-layout := VerticalLayout {

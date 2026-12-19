@@ -493,6 +493,10 @@ fn home_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
 }
 
 fn window_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&window_popup(design, dark)?, design)
+}
+
+fn window_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
     popup.set_query("janela".into());
@@ -501,7 +505,7 @@ fn window_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let rows = with_window(Vec::new(), "janela", false, true);
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
-    popup_frame(&popup, design)
+    Ok(popup)
 }
 
 fn system_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
@@ -516,6 +520,13 @@ fn system_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
 }
 
 fn armed_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = armed_popup(design, dark)?;
+    popup.set_armed_cmd(crate::sys_cmd::Command::ShutDown.index());
+    popup_frame(&popup, design)
+}
+
+/// The popup with a system command selected and not yet armed.
+fn armed_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
     popup.set_query("desligar".into());
@@ -532,8 +543,7 @@ fn armed_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let rows = with_commands(rows, "desligar", false, false, Some(true));
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
-    popup.set_armed_cmd(crate::sys_cmd::Command::ShutDown.index());
-    popup_frame(&popup, design)
+    Ok(popup)
 }
 
 fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
@@ -669,6 +679,12 @@ fn history_actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn 
 }
 
 fn history_images_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = history_images_window(design, dark)?;
+    slint::platform::update_timers_and_animations();
+    history_frame(&window, design)
+}
+
+fn history_images_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn Error>> {
     let window = history_window(design, dark)?;
     let now = LocalTime {
         year: 2026,
@@ -710,8 +726,7 @@ fn history_images_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn E
     window.set_detail_kind(1);
     window.set_detail_image(thumbnail_of(96, 64, 4));
     window.set_detail_source("snagit".into());
-    slint::platform::update_timers_and_animations();
-    history_frame(&window, design)
+    Ok(window)
 }
 
 fn history_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn Error>> {
@@ -872,6 +887,11 @@ fn hud_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
 }
 
 fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = settings_window(design, dark)?;
+    render(&window, || (SETTINGS_WIDTH, SETTINGS_HEIGHT), None)
+}
+
+fn settings_window(design: &Design, dark: bool) -> Result<SettingsWindow, Box<dyn Error>> {
     let window = SettingsWindow::new()?;
     themed!(window, design, dark);
     let settings = Settings::default();
@@ -894,7 +914,7 @@ fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>>
     crate::fill_ignored_apps(&window, &settings);
     crate::fill_masks(&window, &settings);
     crate::fill_generators(&window, &settings);
-    render(&window, || (SETTINGS_WIDTH, SETTINGS_HEIGHT), None)
+    Ok(window)
 }
 
 fn kit_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {

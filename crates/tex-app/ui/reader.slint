@@ -615,6 +615,19 @@ export component ReaderWindow inherits Window {
                 }
 
                 if root.banner != 0: Rectangle {
+                    // True until `init` has read `alpha` once, so it can then animate to 1.
+                    property <bool> entering: true;
+                    property <float> alpha: self.entering ? 0 : 1;
+                    animate alpha {
+                        duration: self.entering ? 0ms : Tokens.motion;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                    init => {
+                        if self.alpha >= 0 {
+                            self.entering = false;
+                        }
+                    }
+                    opacity: self.alpha;
                     background: Tokens.banner;
                     HorizontalLayout {
                         padding: 8px;
@@ -697,6 +710,11 @@ export component ReaderWindow inherits Window {
                 Rectangle {
                     visible: root.searching;
                     height: root.searching ? search-row.preferred-height : 0px;
+                    opacity: root.searching ? 1 : 0;
+                    animate opacity {
+                        duration: root.searching ? Tokens.motion : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                     background: Tokens.paper-2;
                     search-row := HorizontalLayout {
                         padding: 8px;

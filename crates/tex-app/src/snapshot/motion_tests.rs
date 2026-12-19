@@ -4,6 +4,7 @@ use std::ops::Range;
 use slint::platform::Key;
 
 use super::*;
+use crate::ReaderWindow;
 
 const MOTION: [u32; 2] = [80, 120];
 
@@ -629,4 +630,306 @@ fn the_history_fades_in_when_it_opens() {
     let end = stage.at(200);
     assert_eq!(stage.ui.get_enter_alpha(), 1.0);
     assert!(differ(&first, &middle) > 0 && differ(&middle, &end) > 0);
+}
+
+fn strip(mut stage: Stage<Popup>, columns: Range<usize>) -> Stage<Popup> {
+    let height = stage.pixels.len() / stage.width;
+    stage.region = (columns, 140..height - 50);
+    stage
+}
+
+#[test]
+fn an_armed_row_turns_from_the_selection_to_the_warning_color() {
+    start();
+    for &design in theme::DESIGNS {
+        for dark in [false, true] {
+            let open = |motion| {
+                strip(
+                    open_popup(armed_popup(design, dark).unwrap(), design, dark, motion),
+                    684..689,
+                )
+            };
+            let armed = crate::sys_cmd::Command::ShutDown.index();
+            let mut still = open(NO_MOTION);
+            let resting = still.at(0);
+            still.ui.set_armed_cmd(armed);
+            still.at(0);
+            let landed = still.at(1000);
+            assert!(differ(&resting, &landed) > 0, "arming shows nothing");
+
+            let mut stage = open(MOTION);
+            stage.at(0);
+            let before = stage.at(1000);
+            assert_eq!(differ(&before, &resting), 0);
+            stage.ui.set_armed_cmd(armed);
+            let first = stage.at(1000);
+            assert_eq!(
+                differ(&first, &before),
+                0,
+                "the row jumped, {:?} {dark} ({})",
+                design.id,
+                bounds(&first, &before, stage.region.0.len())
+            );
+            let middle = stage.at(1060);
+            assert!(differ(&middle, &first) > 0 && differ(&middle, &landed) > 0);
+            assert_eq!(differ(&stage.at(2000), &landed), 0);
+
+            stage.ui.set_armed_cmd(-1);
+            assert_eq!(
+                differ(&stage.at(2000), &before),
+                0,
+                "disarming was not instant"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_window_icon_grows_to_its_part_when_a_key_lands_on_the_row() {
+    start();
+    let rows = with_window(Vec::new(), "janela", false, true);
+    let paths = item_paths(&rows);
+    let (from, to) = (paths[1] as i32, paths[3] as i32);
+    for &design in theme::DESIGNS {
+        for dark in [false, true] {
+            let open = || {
+                strip(
+                    open_popup(window_popup(design, dark).unwrap(), design, dark, MOTION),
+                    16..48,
+                )
+            };
+            let mut fresh = open();
+            fresh.ui.set_selected(to);
+            let landed = fresh.at(0);
+
+            let mut stage = open();
+            stage.ui.set_selected(from);
+            stage.at(0);
+            stage.at(1000);
+            stage.press(Key::DownArrow);
+            stage.ui.set_selected(to);
+            let first = stage.at(1000);
+            let middle = stage.at(1040);
+            let end = stage.at(2000);
+            assert!(differ(&first, &landed) > 0, "the icon started on its part");
+            assert!(differ(&middle, &first) > 0 && differ(&middle, &end) > 0);
+            assert_eq!(differ(&end, &landed), 0, "the icon did not settle");
+
+            let mut mouse = open();
+            mouse.ui.set_selected(from);
+            mouse.at(0);
+            mouse.ui.set_selected(to);
+            assert_eq!(
+                differ(&mouse.at(0), &landed),
+                0,
+                "a move without the keyboard animated the icon"
+            );
+
+            let mut held = open();
+            held.ui.set_selected(from);
+            held.at(0);
+            held.at(1000);
+            for step in 0..3 {
+                held.press(Key::DownArrow);
+                held.ui.set_selected(from + 1 + step);
+                held.at(1000 + 33 * u64::from(step as u32));
+            }
+            held.press(Key::DownArrow);
+            held.ui.set_selected(to + 1);
+            held.at(1100);
+            held.ui.set_selected(to);
+            held.at(1100);
+            assert_eq!(differ(&held.at(2000), &landed), 0);
+        }
+    }
+}
+
+fn images_history(design: &'static Design, dark: bool) -> Box<dyn Fn() -> Stage<HistoryWindow>> {
+    Box::new(move || open_history(history_images_window(design, dark).unwrap(), design, dark))
+}
+
+#[test]
+fn the_selection_of_the_image_grid_slides_between_cells() {
+    start();
+    for &design in theme::DESIGNS {
+        for dark in [false, true] {
+            for (name, from, to) in [
+                ("grid, next cell", 2, 3),
+                ("grid, diagonal", 3, 5),
+                ("grid, with a star", 1, 5),
+            ] {
+                check_selection(&Case {
+                    name,
+                    build: images_history(design, dark),
+                    set: |window, index| window.set_selected(index),
+                    from,
+                    to,
+                });
+            }
+        }
+    }
+}
+
+fn open_settings(
+    window: SettingsWindow,
+    design: &Design,
+    dark: bool,
+    motion: [u32; 2],
+) -> Stage<SettingsWindow> {
+    crate::apply_design(
+        &window.global::<Tokens>(),
+        &window.global::<Artwork>(),
+        design,
+        dark,
+        motion,
+    );
+    Stage::open(
+        window,
+        |_| (SETTINGS_WIDTH, SETTINGS_HEIGHT),
+        |width, height| (0..width, 0..height),
+    )
+}
+
+/// Checks that `change` moves a settings window to the same picture as a fresh one made with
+/// `still`, over a short time and without a jump.
+fn check_settings_change(
+    name: &str,
+    design: &Design,
+    dark: bool,
+    change: fn(&SettingsWindow),
+    jumps: bool,
+) {
+    let window = || settings_window(design, dark).unwrap();
+    let mut still = {
+        let window = window();
+        change(&window);
+        open_settings(window, design, dark, NO_MOTION)
+    };
+    still.at(0);
+    let landed = still.at(1000);
+
+    let mut stage = open_settings(window(), design, dark, MOTION);
+    stage.at(0);
+    let before = stage.at(1000);
+    assert!(
+        differ(&before, &landed) > 0,
+        "{name}: the change shows nothing"
+    );
+    change(&stage.ui);
+    let first = stage.at(1000);
+    if !jumps {
+        assert_eq!(
+            differ(&first, &before),
+            0,
+            "{name}: jumped ({})",
+            bounds(&first, &before, stage.region.0.len())
+        );
+    }
+    let middle = stage.at(1040);
+    assert!(
+        differ(&middle, &first) > 0 && differ(&middle, &landed) > 0,
+        "{name}: nothing moved in the middle"
+    );
+    assert_eq!(differ(&stage.at(2000), &landed), 0, "{name}: did not land");
+}
+
+#[test]
+fn the_segmented_control_and_the_option_cards_change_color_over_a_short_time() {
+    start();
+    for &design in theme::DESIGNS {
+        for dark in [false, true] {
+            check_settings_change(
+                "segmented",
+                design,
+                dark,
+                |window| window.set_theme(3 - window.get_theme()),
+                false,
+            );
+            check_settings_change(
+                "option card",
+                design,
+                dark,
+                |window| window.set_design(1 - window.get_design()),
+                false,
+            );
+        }
+    }
+}
+
+#[test]
+fn the_notice_fades_in_when_it_appears() {
+    start();
+    for &design in theme::DESIGNS {
+        let still = {
+            let window = settings_window(design, false).unwrap();
+            window.set_save_error("disk full".into());
+            let mut stage = open_settings(window, design, false, NO_MOTION);
+            stage.at(0);
+            stage.at(1000)
+        };
+        let mut stage = open_settings(
+            settings_window(design, false).unwrap(),
+            design,
+            false,
+            MOTION,
+        );
+        stage.at(0);
+        stage.at(1000);
+        stage.ui.set_save_error("disk full".into());
+        let first = stage.at(1000);
+        let middle = stage.at(1040);
+        assert!(differ(&middle, &first) > 0 && differ(&middle, &still) > 0);
+        assert_eq!(differ(&stage.at(2000), &still), 0);
+    }
+}
+
+fn open_reader(window: ReaderWindow, design: &Design, motion: [u32; 2]) -> Stage<ReaderWindow> {
+    window.set_scheme(scheme(false));
+    crate::apply_design(
+        &window.global::<Tokens>(),
+        &window.global::<Artwork>(),
+        design,
+        false,
+        motion,
+    );
+    window.set_state(1);
+    window.set_file_name("notas.txt".into());
+    window.set_window_focused(true);
+    Stage::open(
+        window,
+        |_| (640.0, 480.0),
+        |width, height| (0..width, 0..height),
+    )
+}
+
+#[test]
+fn the_reader_bars_fade_in_when_they_appear() {
+    start();
+    type Change = fn(&ReaderWindow);
+    let changes: [(&str, Change); 2] = [
+        ("banner", |window| window.set_banner(2)),
+        ("find bar", |window| window.set_searching(true)),
+    ];
+    for &design in theme::DESIGNS {
+        for (name, change) in changes {
+            let still = {
+                let window = ReaderWindow::new().unwrap();
+                change(&window);
+                let mut stage = open_reader(window, design, NO_MOTION);
+                stage.at(0);
+                stage.at(1000)
+            };
+            let mut stage = open_reader(ReaderWindow::new().unwrap(), design, MOTION);
+            stage.at(0);
+            stage.at(1000);
+            change(&stage.ui);
+            let first = stage.at(1000);
+            let middle = stage.at(1060);
+            assert!(
+                differ(&middle, &first) > 0 && differ(&middle, &still) > 0,
+                "{name}: it did not fade"
+            );
+            assert_eq!(differ(&stage.at(2000), &still), 0, "{name}: not settled");
+        }
+    }
 }

@@ -17,6 +17,10 @@ export component OptionCard inherits Rectangle {
     background: Tokens.field;
     border-width: Tokens.border-strong;
     border-color: root.selected ? Tokens.action : Tokens.border;
+    animate border-color {
+        duration: Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
     accessible-role: radio-button;
     accessible-checked: root.selected;
     accessible-label: root.label;
@@ -24,14 +28,18 @@ export component OptionCard inherits Rectangle {
         root.picked();
     }
 
-    if root.selected: Rectangle {
+    Rectangle {
         x: -Tokens.border-strong;
         y: -Tokens.border-strong;
         width: parent.width + 2 * Tokens.border-strong;
         height: parent.height + 2 * Tokens.border-strong;
         border-width: Tokens.border-strong;
-        border-color: Tokens.action;
+        border-color: root.selected ? Tokens.action : Tokens.action.transparentize(1);
         border-radius: Tokens.radius-window + Tokens.border-strong;
+        animate border-color {
+            duration: Tokens.motion-fast;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
     }
 
     VerticalLayout {
@@ -45,6 +53,10 @@ export component OptionCard inherits Rectangle {
             height: 110px;
             border-radius: Tokens.radius-card;
             background: root.preview-background;
+            animate background {
+                duration: Tokens.motion-fast;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
             @children
         }
 
@@ -61,12 +73,21 @@ export component OptionCard inherits Rectangle {
                     border-radius: 9px;
                     border-width: Tokens.border-strong;
                     border-color: root.selected ? Tokens.action : Tokens.control-off;
-                    background: root.selected ? Tokens.action : transparent;
-                    if root.selected: Rectangle {
+                    background: root.selected ? Tokens.action : Tokens.action.transparentize(1);
+                    animate border-color, background {
+                        duration: Tokens.motion-fast;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                    Rectangle {
                         width: 6px;
                         height: 6px;
                         border-radius: 3px;
                         background: Tokens.on-action;
+                        opacity: root.selected ? 1 : 0;
+                        animate opacity {
+                            duration: Tokens.motion-fast;
+                            easing: cubic-bezier(0.2, 0, 0, 1);
+                        }
                     }
                 }
             }

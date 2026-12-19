@@ -234,6 +234,9 @@ export component HistoryWindow inherits Window {
     property <bool> keyboard;
     property <int> previous-selected: -1;
     property <length> selection-top;
+    property <length> grid-left;
+    property <length> grid-top;
+    property <int> hovered-cell: -1;
     property <length> row-height: 44px;
     property <length> day-height: 30px;
     property <int> grid-columns: 3;
@@ -409,15 +412,18 @@ export component HistoryWindow inherits Window {
                 return accept;
             }
             if root.grid && event.text == Key.LeftArrow {
+                root.keyboard = true;
                 root.step-grid(-1, 0, root.grid-columns);
                 return accept;
             }
             if root.grid && event.text == Key.RightArrow {
+                root.keyboard = true;
                 root.step-grid(1, 0, root.grid-columns);
                 return accept;
             }
             if event.text == Key.DownArrow {
                 if root.grid {
+                    root.keyboard = true;
                     root.step-grid(0, 1, root.grid-columns);
                 } else {
                     root.keyboard = true;
@@ -427,6 +433,7 @@ export component HistoryWindow inherits Window {
             }
             if event.text == Key.UpArrow {
                 if root.grid {
+                    root.keyboard = true;
                     root.step-grid(0, -1, root.grid-columns);
                 } else {
                     root.keyboard = true;
@@ -613,6 +620,16 @@ export component HistoryWindow inherits Window {
                                     shown: root.has-selection && !root.grid;
                                 }
 
+                                SelectionSlide {
+                                    x: root.grid-left;
+                                    width: root.cell-size;
+                                    height: root.cell-size;
+                                    top: root.grid-top;
+                                    radius: Tokens.radius-card;
+                                    slide: root.keyboard;
+                                    shown: root.has-selection && root.grid;
+                                }
+
                                 cards := VerticalLayout {
                                     width: list.width;
                                     padding-top: 4px;
@@ -761,9 +778,34 @@ export component HistoryWindow inherits Window {
                                     width: root.cell-size;
                                     height: root.cell-size;
                                     border-radius: Tokens.radius-card;
-                                    background: is-selected ? Tokens.selection : cell-touch.has-hover ? Tokens.row-hover : Tokens.paper-2;
+                                    background: is-selected ? Tokens.paper-2.transparentize(1) : root.hovered-cell == index ? Tokens.row-hover : Tokens.paper-2;
+                                    animate background {
+                                        duration: root.keyboard ? Tokens.motion-fast : 0ms;
+                                        easing: cubic-bezier(0.2, 0, 0, 1);
+                                    }
 
-                                    if is-selected: SelectionRing {}
+                                    changed is-selected => {
+                                        if self.is-selected {
+                                            root.grid-left = self.x;
+                                            root.grid-top = self.y;
+                                        }
+                                    }
+                                    init => {
+                                        root.keyboard = false;
+                                        if self.is-selected {
+                                            root.grid-left = self.x;
+                                            root.grid-top = self.y;
+                                        }
+                                    }
+                                }
+
+                                for row[index] in root.grid-rows: Rectangle {
+                                    property <bool> is-selected: index == root.selected;
+
+                                    x: 16px + Math.mod(index, root.grid-columns) * (root.cell-size + root.cell-gap);
+                                    y: 8px + Math.floor(index / root.grid-columns) * (root.cell-size + root.cell-gap);
+                                    width: root.cell-size;
+                                    height: root.cell-size;
 
                                     if !row.unreadable: Image {
                                         x: 6px;
@@ -777,6 +819,10 @@ export component HistoryWindow inherits Window {
                                         width: 22px;
                                         source: Icons.warning;
                                         tint: is-selected ? Tokens.selected-muted : Tokens.muted;
+                                        animate tint {
+                                            duration: root.keyboard ? Tokens.motion-fast : 0ms;
+                                            easing: cubic-bezier(0.2, 0, 0, 1);
+                                        }
                                     }
                                     if row.favorite: Icon {
                                         x: parent.width - self.width - 6px;
@@ -784,15 +830,28 @@ export component HistoryWindow inherits Window {
                                         width: 14px;
                                         source: Icons.star;
                                         tint: is-selected ? Tokens.selected-ink : Tokens.action;
+                                        animate tint {
+                                            duration: root.keyboard ? Tokens.motion-fast : 0ms;
+                                            easing: cubic-bezier(0.2, 0, 0, 1);
+                                        }
                                     }
 
                                     cell-touch := TouchArea {
+                                        changed has-hover => {
+                                            if self.has-hover {
+                                                root.hovered-cell = index;
+                                            } else if root.hovered-cell == index {
+                                                root.hovered-cell = -1;
+                                            }
+                                        }
                                         clicked => {
                                             if !is-selected {
+                                                root.keyboard = false;
                                                 root.select(index);
                                             }
                                         }
                                         double-clicked => {
+                                            root.keyboard = false;
                                             root.select(index);
                                             if !row.unreadable {
                                                 root.pick(index, false);

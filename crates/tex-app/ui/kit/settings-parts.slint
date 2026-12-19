@@ -196,6 +196,20 @@ export component Notice inherits Rectangle {
     in property <string> text;
     in property <bool> danger;
 
+    // True until `init` has read `alpha` once, so it can then animate to 1.
+    property <bool> entering: true;
+    property <float> alpha: root.entering ? 0 : 1;
+    animate alpha {
+        duration: root.entering ? 0ms : Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    init => {
+        if root.alpha >= 0 {
+            root.entering = false;
+        }
+    }
+
+    opacity: root.alpha;
     background: root.danger ? Tokens.danger-bg : Tokens.banner;
     border-radius: Tokens.radius-control;
 
