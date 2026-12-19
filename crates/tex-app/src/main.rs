@@ -3,6 +3,8 @@
 mod actions;
 mod app;
 mod clipboard_client;
+#[allow(dead_code)]
+mod cmd_match;
 mod favorites;
 mod frame;
 mod gen_cmd;
@@ -31,6 +33,8 @@ mod tools;
 mod update;
 mod update_client;
 mod usage;
+#[allow(dead_code)]
+mod window_cmd;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
