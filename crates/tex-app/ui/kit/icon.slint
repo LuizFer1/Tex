@@ -66,5 +66,6 @@ export global Icons {
 export component Icon inherits Image {
     in property <color> tint: Tokens.ink;
     colorize: root.tint;
+    visible: root.tint != transparent;
     image-fit: contain;
 }
