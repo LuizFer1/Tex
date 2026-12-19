@@ -1327,6 +1327,16 @@ fn rgb(value: u32) -> slint::Color {
     slint::Color::from_rgb_u8((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
 
+fn rgba(value: theme::Rgba) -> slint::Color {
+    let value = value.0;
+    slint::Color::from_argb_u8(
+        value as u8,
+        (value >> 24) as u8,
+        (value >> 16) as u8,
+        (value >> 8) as u8,
+    )
+}
+
 /// Copies a design into one window's `Tokens` (each window has its own copy of the global).
 fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dark: bool) {
     let c = theme::colors(design, dark);
@@ -1368,6 +1378,28 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_close_hover_ink(rgb(c.close_hover_ink));
     tokens.set_action_tint(rgb(c.action_tint));
     tokens.set_window_ring(rgb(c.window_ring));
+    tokens.set_paper_top(rgb(c.paper_top));
+    tokens.set_paper_bottom(rgb(c.paper_bottom));
+    tokens.set_window_border(rgb(c.window_border));
+    tokens.set_gloss(rgba(c.gloss));
+    tokens.set_shine(rgba(c.shine));
+    tokens.set_selection(rgba(c.selection));
+    tokens.set_selection_ring(rgba(c.selection_ring));
+    tokens.set_selection_shine(rgba(c.selection_shine));
+    tokens.set_selected_ink(rgb(c.selected_ink));
+    tokens.set_selected_muted(rgb(c.selected_muted));
+    tokens.set_segment_bg(rgb(c.segment_bg));
+    tokens.set_segment_on(rgb(c.segment_on));
+    tokens.set_keycap(rgb(c.keycap));
+    tokens.set_keycap_ring(rgb(c.keycap_ring));
+    tokens.set_tag(rgb(c.tag));
+    tokens.set_tag_ink(rgb(c.tag_ink));
+    tokens.set_tag_ring(rgb(c.tag_ring));
+    tokens.set_footer_top(rgb(c.footer_top));
+    tokens.set_footer_bottom(rgb(c.footer_bottom));
+    tokens.set_tab_top(rgb(c.tab_top));
+    tokens.set_tab_bottom(rgb(c.tab_bottom));
+    tokens.set_glass(design.glass);
     let shadow = rgb(c.shadow);
     tokens.set_shadow(slint::Color::from_argb_u8(
         46,
@@ -1417,6 +1449,8 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_size_hero(t.size_hero);
     tokens.set_size_question(t.size_question);
     tokens.set_size_badge(t.size_badge);
+    tokens.set_weight_search(t.weight_search);
+    tokens.set_weight_result(t.weight_result);
 
     match design.art {
         Art::Mascot => {
@@ -1430,12 +1464,17 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     }
 }
 
+/// The design the user picked in Settings.
+fn active_design() -> &'static Design {
+    theme::design(with_app(|app| app.settings.general.design).id())
+}
+
 fn apply_theme(windows: &Windows) {
     let scheme = app::color_scheme(with_app(|app| {
         app.theme_preview.unwrap_or(app.settings.general.theme)
     }));
     let dark = scheme == ColorScheme::Dark;
-    let design = theme::design(theme::DEFAULT);
+    let design = active_design();
     if let Some(popup) = windows.popup.upgrade() {
         popup.set_scheme(scheme);
         apply_design(
@@ -1975,7 +2014,7 @@ fn shape_window(window: &slint::Window, tab_width: f32, tab_height: f32) {
     };
     let scale = window.scale_factor();
     let size = window.size();
-    let radius = theme::design(theme::DEFAULT).shape.radius_tab;
+    let radius = active_design().shape.radius_tab;
     shape_tabbed_window(
         hwnd,
         size.width as i32,

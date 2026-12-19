@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug)]
 pub struct Design {
     pub id: &'static str,
+    pub glass: bool,
     pub light: Colors,
     pub dark: Colors,
     pub shape: Shape,
@@ -124,10 +125,9 @@ pub enum Art {
     Mascot,
 }
 
-pub const DEFAULT: &str = "mascot";
-
 pub const MASCOT: Design = Design {
     id: "mascot",
+    glass: false,
     light: Colors {
         action: 0x2E9E3F,
         action_strong: 0x1F7D30,
@@ -292,6 +292,7 @@ pub const MASCOT: Design = Design {
 
 pub const GLASS: Design = Design {
     id: "glass",
+    glass: true,
     light: Colors {
         muted: 0x73633F,
         selected_ink: 0x2A2117,
