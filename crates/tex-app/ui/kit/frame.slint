@@ -162,6 +162,7 @@ export component Footer inherits Rectangle {
 
 export component EmptyState inherits VerticalLayout {
     in property <image> art;
+    in property <length> art-size: 132px;
     in property <string> title;
     in property <string> hint;
 
@@ -172,13 +173,13 @@ export component EmptyState inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         Rectangle {
-            width: 132px;
-            height: 132px;
+            width: root.art-size;
+            height: root.art-size;
             border-radius: Tokens.radius-art;
             clip: true;
             Image {
-                width: 132px;
-                height: 132px;
+                width: root.art-size;
+                height: root.art-size;
                 source: root.art;
                 image-fit: cover;
             }
@@ -186,8 +187,8 @@ export component EmptyState inherits VerticalLayout {
     }
     Text {
         text: root.title;
-        font-family: Tokens.mono-font;
         font-size: Tokens.size-result;
+        font-weight: 800;
         color: Tokens.ink;
         horizontal-alignment: center;
         wrap: word-wrap;

@@ -110,8 +110,9 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 11] = [
+    let screens: [(&str, Screen); 12] = [
         ("popup-busca", search_screen),
+        ("popup-vazio", empty_screen),
         ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
@@ -545,6 +546,18 @@ fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     });
     crate::draw_panel(&popup, card, Some(lines), &[], &rows, copy);
     footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn empty_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    popup.set_query("orcamento 2031".into());
+    popup.set_empty_query("orcamento 2031".into());
+    popup.set_expanded(true);
+    popup.set_apps_count(0);
+    popup.set_files_count(0);
+    popup.set_folders_count(0);
     popup_frame(&popup, design)
 }
 

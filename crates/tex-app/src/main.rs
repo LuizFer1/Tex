@@ -2371,6 +2371,7 @@ fn calculate(popup: &Popup) {
 fn search(popup: &Popup, client: &SearchClient) {
     let query = popup.get_query();
     popup.set_expanded(!query.trim().is_empty());
+    popup.set_empty_query(window_cmd::cut_title(query.trim()).into());
     popup.set_home(false);
     if let Some(command) = mask_cmd::parse(&query).filter(|_| popup.get_filter() == 0) {
         set_tab_counts(popup, None);

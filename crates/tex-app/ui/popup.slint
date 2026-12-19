@@ -635,6 +635,8 @@ export component Popup inherits Window {
     forward-focus: input;
 
     in-out property <string> query;
+    // The query cut for the empty state's message.
+    in property <string> empty-query;
     in property <[ResultRow]> rows;
     in property <int> selected: -1;
     in property <string> status-indexing;
@@ -1068,8 +1070,9 @@ export component Popup inherits Window {
 
                 if root.rows.length == 0 && !root.searching && !root.has-answer && !root.mask-mode: EmptyState {
                     art: Tokens.art-search;
-                    title: @tr("nothing for “{0}”", root.query);
-                    hint: @tr("Check the categories and ignored folders in Settings › Search.");
+                    art-size: 92px;
+                    title: @tr("Nothing found for «{0}»", root.empty-query);
+                    hint: root.filter == 0 ? @tr("Use part of the name, or C:\\folder\\ to search inside a folder") : @tr("Try the All tab (Tab)");
                 }
 
                 if root.mask-mode && root.mask-rows.length == 0 && !root.has-mask-card: Text {

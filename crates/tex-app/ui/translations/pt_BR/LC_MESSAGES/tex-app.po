@@ -363,8 +363,14 @@ msgstr "{0} · {1} itens"
 msgid "nothing for “{0}”"
 msgstr "nada para “{0}”"
 
-msgid "Check the categories and ignored folders in Settings › Search."
-msgstr "Confira as categorias e as pastas ignoradas em Configurações › Pesquisa."
+msgid "Nothing found for «{0}»"
+msgstr "Nada encontrado para «{0}»"
+
+msgid "Use part of the name, or C:\\folder\\ to search inside a folder"
+msgstr "Use parte do nome, ou C:\\pasta\\ para buscar dentro de uma pasta"
+
+msgid "Try the All tab (Tab)"
+msgstr "Tente a aba Todos (Tab)"
 
 msgid "tex — clipboard"
 msgstr "tex — clipboard"
