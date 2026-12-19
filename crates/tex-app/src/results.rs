@@ -498,6 +498,58 @@ pub fn header_counts(rows: &[Row]) -> Vec<usize> {
         .collect()
 }
 
+/// How many results each category has for the query: the tab numbers and, minus the favorites
+/// that show in their own group, the totals the group headers compare their rows with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub apps: u32,
+    pub folders: u32,
+    pub files: u32,
+}
+
+impl Totals {
+    /// The service's counts plus the Store apps `store::extra_apps` found.
+    pub fn new(counts: tex_ipc::Counts, store_apps: u32) -> Self {
+        Self {
+            apps: counts.apps + store_apps,
+            folders: counts.folders,
+            files: counts.files,
+        }
+    }
+
+    pub fn without_favorites(mut self, favorites: &[&Favorite]) -> Self {
+        for favorite in favorites {
+            let total = if favorite.is_app {
+                &mut self.apps
+            } else if favorite.is_dir {
+                &mut self.folders
+            } else {
+                &mut self.files
+            };
+            *total = total.saturating_sub(1);
+        }
+        self
+    }
+}
+
+/// For each row, the category total when it is the header of apps, folders or files and the total
+/// is more than the rows of its group, 0 otherwise.
+pub fn header_totals(rows: &[Row], totals: Totals) -> Vec<usize> {
+    let shown = header_counts(rows);
+    rows.iter()
+        .zip(shown)
+        .map(|(row, shown)| {
+            let total = match row {
+                Row::Header(Category::Apps) => totals.apps,
+                Row::Header(Category::Folders) => totals.folders,
+                Row::Header(Category::Files) => totals.files,
+                _ => return 0,
+            } as usize;
+            if total > shown { total } else { 0 }
+        })
+        .collect()
+}
+
 /// Ready volumes as "C: D:" and their entries added up.
 pub fn ready_summary(volumes: &[VolumeStatus]) -> (String, u64) {
     let ready: Vec<(char, u32)> = volumes
@@ -1033,6 +1085,78 @@ mod tests {
             item(),
         ];
         assert_eq!(header_counts(&rows), [2, 0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn headers_show_the_category_total_only_when_it_is_larger() {
+        let item = || Row::Item {
+            name: String::new(),
+            folder: String::new(),
+            path: String::new(),
+            is_dir: false,
+            is_app: false,
+        };
+        let rows = vec![
+            Row::Header(Category::Favorites),
+            item(),
+            Row::Header(Category::Apps),
+            item(),
+            Row::Header(Category::Folders),
+            item(),
+            item(),
+            Row::Header(Category::Files),
+            item(),
+            Row::Header(Category::Window),
+            item(),
+        ];
+        let totals = Totals {
+            apps: 1,
+            folders: 37,
+            files: 340,
+        };
+        assert_eq!(
+            header_totals(&rows, totals),
+            [0, 0, 0, 0, 37, 0, 0, 340, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn totals_add_the_store_and_leave_out_the_favorites() {
+        let favorite = |is_dir, is_app| Favorite {
+            path: String::new(),
+            name: String::new(),
+            is_dir,
+            is_app,
+        };
+        let totals = Totals::new(
+            tex_ipc::Counts {
+                apps: 3,
+                folders: 0,
+                files: 5,
+            },
+            2,
+        );
+        assert_eq!(
+            totals,
+            Totals {
+                apps: 5,
+                folders: 0,
+                files: 5,
+            }
+        );
+        let (app, dir, file) = (
+            favorite(false, true),
+            favorite(true, false),
+            favorite(false, false),
+        );
+        assert_eq!(
+            totals.without_favorites(&[&app, &dir, &file, &file]),
+            Totals {
+                apps: 4,
+                folders: 0,
+                files: 3,
+            }
+        );
     }
 
     #[test]

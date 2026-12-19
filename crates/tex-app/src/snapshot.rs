@@ -380,6 +380,16 @@ fn search_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     popup.set_query("relat".into());
     popup.set_expanded(true);
     popup.set_rows(result_model(&rows, &[favorite.as_str()], &[]));
+    popup.set_apps_count(2);
+    popup.set_files_count(340);
+    popup.set_folders_count(12);
+    let model = popup.get_rows();
+    for (index, total) in [(3, 340), (8, 12)] {
+        if let Some(mut row) = model.row_data(index) {
+            row.total = total;
+            model.set_row_data(index, row);
+        }
+    }
     let ages = [
         (items[2], (3, 2)),
         (items[3], (4, 0)),

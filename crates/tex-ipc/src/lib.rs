@@ -47,6 +47,15 @@ pub struct Results {
     pub id: u64,
     pub hits: Vec<Hit>,
     pub total: u32,
+    pub counts: Counts,
+}
+
+/// How many results each category has for the query, whatever tab the hits were asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counts {
+    pub apps: u32,
+    pub folders: u32,
+    pub files: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +153,11 @@ mod tests {
                 is_app: true,
             }],
             total: 1,
+            counts: Counts {
+                apps: 1,
+                folders: 37,
+                files: 1200,
+            },
         }));
         round_trip(Response::Status(vec![
             VolumeStatus {
@@ -161,6 +175,33 @@ mod tests {
                 },
             },
         ]));
+    }
+
+    #[test]
+    fn a_response_without_counts_is_an_error() {
+        #[derive(Serialize)]
+        struct OldResults {
+            id: u64,
+            hits: Vec<Hit>,
+            total: u32,
+        }
+        #[derive(Serialize)]
+        enum OldResponse {
+            Results(OldResults),
+        }
+        let old = OldResponse::Results(OldResults {
+            id: 7,
+            hits: vec![Hit {
+                path: r"C:\a.txt".into(),
+                is_dir: false,
+                is_app: false,
+            }],
+            total: 1,
+        });
+        let mut bytes = Vec::new();
+        write_message(&mut bytes, &old).unwrap();
+        let error = read_message::<Response>(&mut bytes.as_slice()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     struct OneByteAtATime<'a>(&'a [u8]);

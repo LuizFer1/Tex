@@ -79,8 +79,8 @@ use crate::meta_client::{CACHE_SIZE as META_CACHE_SIZE, MetaCache, MetaLoader, w
 use crate::onboarding::{Onboarding, Outcome};
 use crate::random::OsRandom;
 use crate::results::{
-    Row, Selection, age, build_rows, file_icon, group_digits, header_counts, home_rows,
-    nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
+    Row, Selection, Totals, age, build_rows, file_icon, group_digits, header_counts, header_totals,
+    home_rows, nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
     step_with_answer, suggested_flags, system_available, wants_icon, window_available,
     with_commands, with_favorites,
 };
@@ -2203,6 +2203,7 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
     if !keep {
         popup.invoke_reset();
         popup.set_rows(ModelRc::default());
+        set_tab_counts(&popup, None);
         popup.set_selected(-1);
         popup.set_has_answer(false);
         popup.set_answer_selected(false);
@@ -2372,12 +2373,14 @@ fn search(popup: &Popup, client: &SearchClient) {
     popup.set_expanded(!query.trim().is_empty());
     popup.set_home(false);
     if let Some(command) = mask_cmd::parse(&query).filter(|_| popup.get_filter() == 0) {
+        set_tab_counts(popup, None);
         mask_panel(popup, &command);
         return;
     }
     leave_mask(popup);
     calculate(popup);
     if query.trim().is_empty() {
+        set_tab_counts(popup, None);
         show_home(popup);
         return;
     }
@@ -2387,6 +2390,15 @@ fn search(popup: &Popup, client: &SearchClient) {
         current_filter(popup),
         with_app(|app| app::search_options(&app.settings.search)),
     );
+}
+
+/// Shows the results of each category on the tabs, or hides the numbers.
+fn set_tab_counts(popup: &Popup, totals: Option<Totals>) {
+    let number =
+        |count: Option<u32>| count.map_or(-1, |count| i32::try_from(count).unwrap_or(i32::MAX));
+    popup.set_apps_count(number(totals.map(|totals| totals.apps)));
+    popup.set_folders_count(number(totals.map(|totals| totals.folders)));
+    popup.set_files_count(number(totals.map(|totals| totals.files)));
 }
 
 /// The popup with no query: the favorites, then the most used apps (when suggestions are on).
@@ -3046,6 +3058,11 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
                     .collect();
                 (app.settings.search.show_apps, favorites)
             });
+            let totals = Totals::new(
+                results.counts,
+                store::extra_apps(&results.hits, &store_apps, &popup.get_query(), show_apps),
+            );
+            set_tab_counts(&popup, Some(totals));
             let hits = store::merge(
                 results.hits,
                 &store_apps,
@@ -3062,6 +3079,15 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             disarm(&popup);
             ensure_bin(&popup, &rows);
             let model = result_model(&rows);
+            let header = totals.without_favorites(&favorites);
+            for (index, total) in header_totals(&rows, header).into_iter().enumerate() {
+                if let Some(mut row) = model.row_data(index)
+                    && total > 0
+                {
+                    row.total = total as i32;
+                    model.set_row_data(index, row);
+                }
+            }
             popup.set_rows(model);
             popup.set_selected(if popup.get_answer_selected() {
                 -1
@@ -3105,6 +3131,7 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
                         step_selection(&is_item, None, 1).map_or(-1, |index| index as i32)
                     });
                 }
+                set_tab_counts(&popup, None);
                 popup.set_service_unavailable(true);
                 popup.set_searching(false);
             }

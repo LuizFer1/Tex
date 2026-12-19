@@ -17,6 +17,8 @@ export struct ResultRow {
     has-icon: bool,
     file-icon: int,
     count: int,
+    // The results of the header's category, when they are more than the rows shown; 0 otherwise.
+    total: int,
     favorite: bool,
     suggested: bool,
     // 0 none, 1 now, 2 minutes, 3 hours, 4 yesterday, 5 days, 6 month * 100 + day, 7 year * 100 + month
@@ -402,13 +404,14 @@ component ResultItem inherits Rectangle {
     property <string> armed-title: root.item.sys-cmd == 4 ? @tr("Press Enter again to sign out") : root.item.sys-cmd == 5 ? @tr("Press Enter again to restart") : root.item.sys-cmd == 6 ? @tr("Press Enter again to shut down") : @tr("Press Enter again to empty the recycle bin");
     property <string> detail-text: root.item.bin-state == 1 ? @tr("empty") : root.item.bin-state == 2 ? @tr("{0} items · {1}", root.item.bin-items, HistoryText.size-text(root.item.bin-size, root.item.bin-unit)) : "";
     property <string> group-title: root.item.category == 6 ? @tr("System") : root.item.category == 5 ? @tr("Window · {0}", root.window-title) : root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
+    property <string> count-pad: (root.item.count < 10 ? "0" : "") + root.item.count;
     property <color> type-color: root.armed ? Tokens.danger : root.item.is-app || root.item.window-cmd >= 0 || root.item.sys-cmd >= 0 ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
     property <int> age-value: root.item.age-value;
     property <string> age-text: root.item.age-kind == 1 ? @tr("now") : root.item.age-kind == 2 ? @tr("{0} min ago", root.age-value) : root.item.age-kind == 3 ? @tr("{0} h ago", root.age-value) : root.item.age-kind == 4 ? @tr("yesterday") : root.item.age-kind == 5 ? @tr("{0} days", root.age-value) : root.item.age-kind == 6 ? Math.mod(root.age-value, 100) + " " + HistoryText.month(Math.floor(root.age-value / 100)) : root.item.age-kind == 7 ? HistoryText.month(Math.mod(root.age-value, 100)) + " " + Math.floor(root.age-value / 100) : "";
 
     if root.item.header && Tokens.glass: GlassGroupHeader {
         title: root.group-title;
-        count: root.item.category == 5 ? "" : root.item.count;
+        count: root.item.category == 5 ? "" : root.item.total > root.item.count ? @tr("{0} of {1}", root.item.count, root.item.total) : "" + root.item.count;
     }
 
     if root.item.header && !Tokens.glass: HorizontalLayout {
@@ -417,7 +420,7 @@ component ResultItem inherits Rectangle {
         padding-top: 10px;
         spacing: 10px;
         Text {
-            text: root.group-title.to-uppercase() + " — " + (root.item.count < 10 ? "0" : "") + root.item.count;
+            text: root.group-title.to-uppercase() + " — " + (root.item.total > root.item.count ? @tr("{0} of {1}", root.count-pad, root.item.total).to-uppercase() : root.count-pad);
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
             font-weight: 500;
@@ -639,6 +642,10 @@ export component Popup inherits Window {
     in property <string> status-ready-letters;
     in property <string> status-ready-total;
     in property <bool> service-unavailable;
+    // The results of each category for the query; -1 hides the number on the tab.
+    in property <int> apps-count: -1;
+    in property <int> files-count: -1;
+    in property <int> folders-count: -1;
     in property <bool> searching;
     in property <bool> enter-reveals;
     in property <bool> has-answer;
@@ -890,6 +897,7 @@ export component Popup inherits Window {
                     if root.show-apps: TabItem {
                         text: @tr("Apps");
                         active: root.filter == 1;
+                        count: root.apps-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.apps-count > 999 ? "999+" : "" + root.apps-count;
                         clicked => {
                             root.set-filter(1);
                         }
@@ -897,6 +905,7 @@ export component Popup inherits Window {
                     if root.show-files: TabItem {
                         text: @tr("Files");
                         active: root.filter == 2;
+                        count: root.files-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.files-count > 999 ? "999+" : "" + root.files-count;
                         clicked => {
                             root.set-filter(2);
                         }
@@ -904,6 +913,7 @@ export component Popup inherits Window {
                     if root.show-folders: TabItem {
                         text: @tr("Folders");
                         active: root.filter == 3;
+                        count: root.folders-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.folders-count > 999 ? "999+" : "" + root.folders-count;
                         clicked => {
                             root.set-filter(3);
                         }

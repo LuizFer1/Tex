@@ -4,6 +4,8 @@ import { FocusRing } from "focus.slint";
 export component TabItem inherits Rectangle {
     in property <string> text;
     in property <string> number;
+    // The results the tab holds, shown after its name; empty hides it.
+    in property <string> count;
     in property <bool> active;
     in property <length> font-size: Tokens.size-body;
     // Side padding. With it the tab also gets a hover background.
@@ -54,6 +56,13 @@ export component TabItem inherits Rectangle {
             font-size: root.font-size;
             font-weight: Tokens.glass ? 700 : 500;
             color: root.active ? Tokens.ink : Tokens.muted;
+            vertical-alignment: center;
+        }
+        if root.count != "": Text {
+            text: root.count;
+            font-size: root.font-size;
+            font-weight: 600;
+            color: Tokens.muted;
             vertical-alignment: center;
         }
     }
