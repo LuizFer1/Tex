@@ -203,7 +203,7 @@ pub fn primary_work_area() -> Option<WorkArea> {
     monitor_work_area(unsafe { MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY) })
 }
 
-fn monitor_work_area(monitor: HMONITOR) -> Option<WorkArea> {
+pub(crate) fn monitor_work_area(monitor: HMONITOR) -> Option<WorkArea> {
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
     info.cbSize = size_of::<MONITORINFO>() as u32;
     if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {

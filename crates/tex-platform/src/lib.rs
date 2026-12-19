@@ -39,6 +39,12 @@ mod store;
 #[cfg(windows)]
 pub use store::{STORE_PREFIX, StoreApp, store_apps};
 #[cfg(windows)]
+mod window;
+#[cfg(windows)]
+pub use window::{
+    WindowInfo, maximize_window, monitors, place_window, restore_window, window_info,
+};
+#[cfg(windows)]
 mod winkey;
 #[cfg(windows)]
 pub use winkey::{WinKeyHook, catch_windows_key};
@@ -59,6 +65,17 @@ pub struct WorkArea {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
+}
+
+impl WorkArea {
+    pub fn rect(&self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            w: self.width as i32,
+            h: self.height as i32,
+        }
+    }
 }
 
 /// A rectangle in physical pixels: top-left corner and size.
