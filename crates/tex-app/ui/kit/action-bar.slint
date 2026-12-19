@@ -6,7 +6,7 @@ import { KeyList } from "keycap.slint";
 export component ActionBar inherits Rectangle {
     in property <string> context;
     in property <string> status;
-    // 0 muted, 1 warning, 2 strong action color.
+    // 0 muted, 1 warning, 2 strong action color, 3 danger.
     in property <int> status-kind;
     in property <string> primary-label;
     in property <[string]> primary-keys;
@@ -21,7 +21,7 @@ export component ActionBar inherits Rectangle {
     }
 
     property <string> shown-status: root.toast != "" ? root.toast : root.status;
-    property <color> status-color: root.toast != "" ? Tokens.action-strong : root.status-kind == 1 ? Tokens.warn-text : root.status-kind == 2 ? Tokens.action-strong : Tokens.muted;
+    property <color> status-color: root.toast != "" ? Tokens.action-strong : root.status-kind == 1 ? Tokens.warn-text : root.status-kind == 2 ? Tokens.action-strong : root.status-kind == 3 ? Tokens.danger : Tokens.muted;
 
     height: 42px;
     background: @linear-gradient(180deg, Tokens.footer-top 0%, Tokens.footer-bottom 100%);

@@ -444,15 +444,6 @@ msgstr "A captura está pausada. Retome pelo botão PAUSADO."
 msgid "Copy anything and I'll keep it here."
 msgstr "Copie qualquer coisa e eu guardo aqui."
 
-msgid "copy"
-msgstr "copiar"
-
-msgid "copy and paste"
-msgstr "copiar e colar"
-
-msgid "enter {0} · ctrl enter {1} · del delete"
-msgstr "enter {0} · ctrl enter {1} · del excluir"
-
 msgid "saving new copies"
 msgstr "salvando novas cópias"
 

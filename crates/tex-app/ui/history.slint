@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, Button, ButtonKind, Kicker, SelectionRing } from "kit/kit.slint";
+import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, Button, ButtonKind, Kicker, SelectionRing } from "kit/kit.slint";
 
 export struct HistoryRow {
     id: string,
@@ -154,7 +154,20 @@ export component HistoryWindow inherits Window {
     callback open-settings();
     callback toggle-pause();
     callback mask(int);
+    callback actions-requested();
+    callback panel-filter-edited(string);
+    callback panel-run(int);
 
+    // The Ctrl+K panel: its rows are built by Rust for the selected entry.
+    in property <[PanelRow]> panel-rows;
+    in-out property <bool> panel-open: false;
+
+    changed query => {
+        root.close-panel();
+    }
+    changed filter => {
+        root.close-panel();
+    }
     changed renaming => {
         if !self.renaming {
             input.focus();
@@ -166,6 +179,7 @@ export component HistoryWindow inherits Window {
         }
     }
     changed selected => {
+        root.close-panel();
         root.expanded = true;
         root.reveal();
     }
@@ -185,10 +199,11 @@ export component HistoryWindow inherits Window {
     property <string> edit-draft;
     property <string> primary-action: root.paste-by-default ? @tr("Copy and paste") : @tr("Copy");
     property <string> other-action: root.paste-by-default ? @tr("Copy") : @tr("Copy and paste");
-    property <string> primary-action-short: root.paste-by-default ? @tr("copy and paste") : @tr("copy");
-    property <string> other-action-short: root.paste-by-default ? @tr("copy") : @tr("copy and paste");
+    property <bool> has-panel: root.usable && !root.renaming && !root.editing && !root.confirm-delete;
+    property <string> context-text: !root.has-selection ? "" : root.current.unreadable ? @tr("Unreadable entry") : root.current.kind == 1 ? @tr("Image") : @tr("Text");
 
     public function reset() {
+        root.panel-open = false;
         root.query = "";
         root.filter = 0;
         root.selected = -1;
@@ -203,6 +218,39 @@ export component HistoryWindow inherits Window {
 
     public function scroll-to-top() {
         list.content-y = 0;
+    }
+
+    public function close-panel() {
+        if root.panel-open {
+            root.panel-open = false;
+            input.focus();
+        }
+    }
+
+    function open-panel() {
+        if root.has-panel && !root.panel-open {
+            root.actions-requested();
+            root.panel-open = true;
+        }
+    }
+
+    // Does what the button or the shortcut of the panel action `id` (`Action::id`) does.
+    public function perform-action(id: int) {
+        if id == 10 {
+            root.pick(root.selected, !root.paste-by-default);
+        } else if id == 11 {
+            root.pick(root.selected, root.paste-by-default);
+        } else if id == 12 {
+            root.start-mask();
+        } else if id == 6 {
+            root.toggle-favorite-selected();
+        } else if id == 13 {
+            root.start-rename();
+        } else if id == 14 {
+            root.start-edit();
+        } else if id == 15 {
+            root.request-delete();
+        }
     }
 
     function reveal() {
@@ -260,7 +308,7 @@ export component HistoryWindow inherits Window {
             root.confirm-delete = true;
         } else {
             root.delete(root.selected);
-            footer.show-toast(@tr("entry deleted"));
+            bar.show-toast(@tr("entry deleted"));
         }
     }
 
@@ -272,6 +320,13 @@ export component HistoryWindow inherits Window {
 
     FocusScope {
         capture-key-pressed(event) => {
+            if root.panel-open {
+                if event.text == Key.Escape {
+                    root.close-panel();
+                    return accept;
+                }
+                return reject;
+            }
             if event.text == Key.Escape {
                 if root.confirm-delete {
                     root.confirm-delete = false;
@@ -298,7 +353,7 @@ export component HistoryWindow inherits Window {
             if root.confirm-delete && event.text == Key.Return {
                 root.confirm-delete = false;
                 root.delete(root.selected);
-                footer.show-toast(@tr("entry deleted"));
+                bar.show-toast(@tr("entry deleted"));
                 return accept;
             }
             if event.text == Key.DownArrow {
@@ -341,6 +396,10 @@ export component HistoryWindow inherits Window {
             }
             if event.modifiers.control && (event.text == "m" || event.text == "M") {
                 root.start-mask();
+                return accept;
+            }
+            if event.modifiers.control && (event.text == "k" || event.text == "K") {
+                root.open-panel();
                 return accept;
             }
             if event.modifiers.control && event.text == "," {
@@ -695,7 +754,7 @@ export component HistoryWindow inherits Window {
                                                         clicked => {
                                                             root.confirm-delete = false;
                                                             root.delete(root.selected);
-                                                            footer.show-toast(@tr("entry deleted"));
+                                                            bar.show-toast(@tr("entry deleted"));
                                                         }
                                                     }
                                                     Button { key: "esc"; text: @tr("No"); clicked => { root.confirm-delete = false; } }
@@ -798,12 +857,34 @@ export component HistoryWindow inherits Window {
                     title: root.unavailable != "" ? @tr("Clipboard history unavailable: {0}", root.unavailable) : root.query != "" ? @tr("nothing for “{0}”", root.query) : @tr("nothing here.");
                     hint: root.unavailable != "" || root.query != "" ? "" : root.filter == 1 ? @tr("Mark entries with the star to keep them here.") : root.paused ? @tr("Capture is paused. Resume it with the PAUSED button.") : @tr("Copy anything and I'll keep it here.");
                 }
+
+                if root.panel-open: ActionPanel {
+                    title: HistoryText.title(root.current);
+                    rows: root.panel-rows;
+                    filter-edited(text) => {
+                        root.panel-filter-edited(text);
+                    }
+                    run(index) => {
+                        root.close-panel();
+                        root.panel-run(index);
+                    }
+                    dismiss => {
+                        root.close-panel();
+                    }
+                }
             }
 
-            footer := Footer {
-                hints: @tr("enter {0} · ctrl enter {1} · del delete", root.primary-action-short, root.other-action-short);
+            bar := ActionBar {
+                context: root.context-text;
                 status: root.action-error == 1 ? @tr("Too large to save") : root.action-error == 2 ? @tr("Could not write to the clipboard") : root.paused ? @tr("new copies are not saved") : @tr("saving new copies");
-                status-color: root.action-error != 0 ? Tokens.danger : root.paused ? Tokens.warn-text : Tokens.muted;
+                status-kind: root.action-error != 0 ? 3 : root.paused ? 1 : 0;
+                primary-label: !root.usable ? "" : root.paste-by-default ? @tr("Paste") : @tr("Copy");
+                primary-keys: ["↵"];
+                has-panel: root.has-panel;
+                panel-open: root.panel-open;
+                actions-clicked => {
+                    root.open-panel();
+                }
             }
         }
     }

@@ -108,12 +108,13 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 7] = [
+    let screens: [(&str, Screen); 8] = [
         ("popup-busca", search_screen),
         ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
         ("historico", history_screen),
+        ("historico-acoes", history_actions_screen),
         ("config-geral", settings_screen),
         ("kit-acoes", kit_screen),
     ];
@@ -469,6 +470,30 @@ fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
 }
 
 fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    history_frame(&history_window(design, dark)?, design)
+}
+
+fn history_actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = history_window(design, dark)?;
+    let row = window
+        .get_rows()
+        .row_data(window.get_selected() as usize)
+        .unwrap_or_default();
+    let paste_default = window.get_paste_by_default();
+    let entries = actions::history_actions(row.kind == 0, paste_default);
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    window.set_panel_rows(crate::panel_rows(
+        &window,
+        &entries,
+        &visible,
+        !paste_default,
+    ));
+    slint::platform::update_timers_and_animations();
+    window.set_panel_open(true);
+    history_frame(&window, design)
+}
+
+fn history_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn Error>> {
     let window = HistoryWindow::new()?;
     themed!(window, design, dark);
     let now = LocalTime {
@@ -538,6 +563,10 @@ fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> 
     window.set_content_text(content.into());
     window.set_content_preview(content.into());
     window.set_content_kind(0);
+    Ok(window)
+}
+
+fn history_frame(window: &HistoryWindow, design: &Design) -> Result<Frame, Box<dyn Error>> {
     let (tab_radius, body_radius) = design.cut_radii();
     let cut = (
         window.get_tab_width(),
@@ -545,7 +574,7 @@ fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> 
         tab_radius,
         body_radius,
     );
-    render(&window, || (HISTORY_WIDTH, HISTORY_HEIGHT), Some(cut))
+    render(window, || (HISTORY_WIDTH, HISTORY_HEIGHT), Some(cut))
 }
 
 fn history_row(

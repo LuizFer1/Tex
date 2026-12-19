@@ -677,7 +677,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move |text| {
             if let Some(popup) = popup.upgrade() {
-                filter_actions(&popup, &text);
+                popup.set_panel_rows(filter_actions(&popup, &text));
             }
         }
     });
@@ -3241,13 +3241,16 @@ fn open_as_admin(popup: &Popup, index: i32) {
 
 /// Builds the panel rows of `entries` at the positions in `visible`, with the labels and keys the
 /// kit's `ActionLabels` holds. `swapped` tells that the second action of a pair is on Enter.
-fn panel_rows(
-    popup: &Popup,
+fn panel_rows<C: ComponentHandle>(
+    window: &C,
     entries: &[actions::Entry],
     visible: &[usize],
     swapped: bool,
-) -> ModelRc<PanelRow> {
-    let table = popup.global::<ActionLabels>();
+) -> ModelRc<PanelRow>
+where
+    for<'a> ActionLabels<'a>: slint::Global<'a, C>,
+{
+    let table = window.global::<ActionLabels>();
     let labels = table.get_labels();
     let mut previous = None;
     let rows: Vec<PanelRow> = visible
@@ -3299,9 +3302,13 @@ fn open_actions(popup: &Popup) {
     });
 }
 
-/// The panel's search field changed: keeps the actions whose label has every word.
-fn filter_actions(popup: &Popup, text: &str) {
-    let labels: Vec<String> = popup
+/// The panel's search field changed: keeps the actions whose label has every word and returns
+/// the rows to show.
+fn filter_actions<C: ComponentHandle>(window: &C, text: &str) -> ModelRc<PanelRow>
+where
+    for<'a> ActionLabels<'a>: slint::Global<'a, C>,
+{
+    let labels: Vec<String> = window
         .global::<ActionLabels>()
         .get_labels()
         .iter()
@@ -3309,19 +3316,25 @@ fn filter_actions(popup: &Popup, text: &str) {
         .collect();
     let (entries, swapped) = PANEL.with_borrow(|panel| (panel.entries.clone(), panel.swapped));
     let visible = actions::filter(&entries, &labels, text);
-    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped));
+    let rows = panel_rows(window, &entries, &visible, swapped);
     PANEL.with_borrow_mut(|panel| panel.visible = visible);
+    rows
 }
 
-/// Enter or a click on a panel row: does what the shortcut of that action does.
-fn run_action(popup: &Popup, windows: &Windows, index: i32) {
-    let action = PANEL.with_borrow(|panel| {
+/// The action on the panel row `index`, as the filter leaves them.
+fn panel_action(index: i32) -> Option<actions::Action> {
+    PANEL.with_borrow(|panel| {
         usize::try_from(index)
             .ok()
             .and_then(|index| panel.visible.get(index))
             .and_then(|&position| panel.entries.get(position))
             .map(|entry| entry.action)
-    });
+    })
+}
+
+/// Enter or a click on a panel row: does what the shortcut of that action does.
+fn run_action(popup: &Popup, windows: &Windows, index: i32) {
+    let action = panel_action(index);
     let selected = popup.get_selected();
     match action {
         Some(actions::Action::Open) => open_row(popup, selected, false),
@@ -3510,6 +3523,30 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             show_settings(&windows, &client, Some(CLIPBOARD_TAB));
         }
     });
+    window.on_actions_requested({
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                open_history_actions(&window);
+            }
+        }
+    });
+    window.on_panel_filter_edited({
+        let window = window.as_weak();
+        move |text| {
+            if let Some(window) = window.upgrade() {
+                window.set_panel_rows(filter_actions(&window, &text));
+            }
+        }
+    });
+    window.on_panel_run({
+        let window = window.as_weak();
+        move |index| {
+            if let (Some(window), Some(action)) = (window.upgrade(), panel_action(index)) {
+                window.invoke_perform_action(action.id());
+            }
+        }
+    });
     window.on_mask({
         let window = window.as_weak();
         let windows = windows.clone();
@@ -3526,6 +3563,25 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             with_app(|app| app.mask_seed = Some(text));
             show_popup(&windows, &client);
         }
+    });
+}
+
+/// Ctrl+K or the "Actions" button: lists what the selected entry can do.
+fn open_history_actions(window: &HistoryWindow) {
+    let Some(row) = row_at(window, window.get_selected()) else {
+        return;
+    };
+    let paste_default = window.get_paste_by_default();
+    let entries = actions::history_actions(row.kind == 0, paste_default);
+    let swapped = !paste_default;
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    window.set_panel_rows(panel_rows(window, &entries, &visible, swapped));
+    PANEL.with_borrow_mut(|panel| {
+        *panel = PanelState {
+            entries,
+            visible,
+            swapped,
+        };
     });
 }
 
