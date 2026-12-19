@@ -46,12 +46,17 @@ impl Platform for Capture {
     }
 }
 
-/// The corner radius and tab measures a popup window is cut with, in physical pixels.
+/// The corner radii and tab measures a popup window is cut with, in physical pixels.
+#[derive(Clone, Copy)]
 struct Cut {
     tab_width: i32,
     tab_height: i32,
-    radius: i32,
+    tab_radius: i32,
+    body_radius: i32,
 }
+
+/// The tab size and the two radii of a popup's cut, in logical pixels.
+type CutSize = (f32, f32, f32, f32);
 
 type Screen = fn(&Design, bool) -> Result<Frame, Box<dyn Error>>;
 
@@ -63,19 +68,26 @@ struct Frame {
 }
 
 /// Whether a pixel belongs to the region `shape_tabbed_window` gives a popup: the body
-/// (rounded, with a square top-left corner) joined to the tab above its left side.
-pub fn inside_region(
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    tab_width: i32,
-    tab_height: i32,
-    radius: i32,
-) -> bool {
-    let body = rounded(x, y, 0, tab_height, width + 1, height + 1, radius);
-    let corner = x < radius + 1 && y >= tab_height && y < tab_height + radius + 1;
-    let tab = rounded(x, y, 0, 0, tab_width + 1, tab_height + radius * 2, radius);
+/// (rounded by `body_radius`, with a square top-left corner) joined to the tab above its
+/// left side (rounded by `tab_radius`).
+fn inside_region(x: i32, y: i32, width: i32, height: i32, cut: &Cut) -> bool {
+    let Cut {
+        tab_width,
+        tab_height,
+        tab_radius,
+        body_radius,
+    } = *cut;
+    let body = rounded(x, y, 0, tab_height, width + 1, height + 1, body_radius);
+    let corner = x < body_radius + 1 && y >= tab_height && y < tab_height + body_radius + 1;
+    let tab = rounded(
+        x,
+        y,
+        0,
+        0,
+        tab_width + 1,
+        tab_height + tab_radius * 2,
+        tab_radius,
+    );
     body || corner || tab
 }
 
@@ -132,9 +144,7 @@ fn straight(frame: &Frame) -> Rgba {
                 y as i32,
                 frame.width as i32,
                 frame.height as i32,
-                cut.tab_width,
-                cut.tab_height,
-                cut.radius,
+                cut,
             )
         });
         if !inside || pixel.alpha == 0 {
@@ -182,7 +192,7 @@ macro_rules! themed {
 fn render<C: ComponentHandle>(
     ui: &C,
     size: impl FnOnce() -> (f32, f32),
-    cut: Option<(f32, f32, f32)>,
+    cut: Option<CutSize>,
 ) -> Result<Frame, Box<dyn Error>> {
     ui.show()?;
     let size = size();
@@ -207,10 +217,11 @@ fn render<C: ComponentHandle>(
         });
     }
     let scale = ui.window().scale_factor();
-    let cut = cut.map(|(tab_width, tab_height, radius)| Cut {
+    let cut = cut.map(|(tab_width, tab_height, tab_radius, body_radius)| Cut {
         tab_width: crate::placement::physical(tab_width, scale),
         tab_height: crate::placement::physical(tab_height, scale),
-        radius: crate::placement::physical(radius, scale),
+        tab_radius: crate::placement::physical(tab_radius, scale),
+        body_radius: crate::placement::physical(body_radius, scale),
     });
     ui.hide()?;
     Ok(Frame {
@@ -222,10 +233,12 @@ fn render<C: ComponentHandle>(
 }
 
 fn popup_frame(popup: &Popup, design: &Design) -> Result<Frame, Box<dyn Error>> {
+    let (tab_radius, body_radius) = design.cut_radii();
     let cut = (
         popup.get_tab_width(),
         popup.get_tab_height(),
-        design.shape.radius_tab,
+        tab_radius,
+        body_radius,
     );
     render(
         popup,
@@ -467,10 +480,12 @@ fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> 
     window.set_content_text(content.into());
     window.set_content_preview(content.into());
     window.set_content_kind(0);
+    let (tab_radius, body_radius) = design.cut_radii();
     let cut = (
         window.get_tab_width(),
         window.get_tab_height(),
-        design.shape.radius_tab,
+        tab_radius,
+        body_radius,
     );
     render(&window, || (HISTORY_WIDTH, HISTORY_HEIGHT), Some(cut))
 }
@@ -563,7 +578,17 @@ mod tests {
     const RADIUS: i32 = 12;
 
     fn inside(x: i32, y: i32) -> bool {
-        inside_region(x, y, W, H, TAB_W, TAB_H, RADIUS)
+        inside_with(x, y, RADIUS, RADIUS)
+    }
+
+    fn inside_with(x: i32, y: i32, tab_radius: i32, body_radius: i32) -> bool {
+        let cut = Cut {
+            tab_width: TAB_W,
+            tab_height: TAB_H,
+            tab_radius,
+            body_radius,
+        };
+        inside_region(x, y, W, H, &cut)
     }
 
     #[test]
@@ -600,6 +625,25 @@ mod tests {
         assert!(!inside(0, H - 1));
         assert!(inside(W - RADIUS - 1, H - 1));
         assert!(inside(W - 1, TAB_H + RADIUS + 1));
+    }
+
+    #[test]
+    fn the_tab_and_the_body_use_their_own_radius() {
+        let (tab, body) = (6, 18);
+        assert!(inside_with(tab, 0, tab, body));
+        assert!(!inside_with(0, 0, tab, body));
+        assert!(inside_with(W - body - 1, H - 1, tab, body));
+        assert!(!inside_with(W - tab - 1, H - 1, tab, body));
+        assert!(!inside_with(W - 1, TAB_H, tab, body));
+        assert!(inside_with(W - 1, TAB_H + body + 1, tab, body));
+        assert!(inside_with(0, TAB_H, tab, body));
+        assert!(inside_with(body, TAB_H, tab, body));
+    }
+
+    #[test]
+    fn a_wider_tab_radius_cuts_more_of_the_tab_corner() {
+        assert!(inside_with(8, 0, 6, 18));
+        assert!(!inside_with(8, 0, 18, 18));
     }
 
     #[test]

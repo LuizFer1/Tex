@@ -70,7 +70,8 @@ pub fn work_area_under_cursor() -> Option<WorkArea> {
 }
 
 /// Clips a window to a tab on its top-left above a body whose other three corners are
-/// rounded, so the area beside the tab is not part of the window. Physical pixels.
+/// rounded, so the area beside the tab is not part of the window. The tab's two top corners
+/// use `tab_radius` and the body's three round corners use `body_radius`. Physical pixels.
 ///
 /// A window with a region is no longer drawn by DWM, so Windows would paint the classic
 /// caption of a captioned window over its content; the caption styles are removed first.
@@ -81,9 +82,11 @@ pub fn shape_tabbed_window(
     height: i32,
     tab_width: i32,
     tab_height: i32,
-    radius: i32,
+    tab_radius: i32,
+    body_radius: i32,
 ) {
-    let diameter = radius * 2;
+    let tab_diameter = tab_radius * 2;
+    let body_diameter = body_radius * 2;
     unsafe {
         let style = GetWindowLongW(window as HWND, GWL_STYLE) as u32;
         let captionless = (style
@@ -101,15 +104,22 @@ pub fn shape_tabbed_window(
                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
         }
-        let shape = CreateRoundRectRgn(0, tab_height, width + 1, height + 1, diameter, diameter);
-        let corner = CreateRectRgn(0, tab_height, radius + 1, tab_height + radius + 1);
+        let shape = CreateRoundRectRgn(
+            0,
+            tab_height,
+            width + 1,
+            height + 1,
+            body_diameter,
+            body_diameter,
+        );
+        let corner = CreateRectRgn(0, tab_height, body_radius + 1, tab_height + body_radius + 1);
         let tab = CreateRoundRectRgn(
             0,
             0,
             tab_width + 1,
-            tab_height + diameter,
-            diameter,
-            diameter,
+            tab_height + tab_diameter,
+            tab_diameter,
+            tab_diameter,
         );
         CombineRgn(shape, shape, corner, RGN_OR);
         CombineRgn(shape, shape, tab, RGN_OR);

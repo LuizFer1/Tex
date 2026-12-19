@@ -388,6 +388,19 @@ pub fn design(id: &str) -> &'static Design {
         .unwrap_or(&MASCOT)
 }
 
+impl Design {
+    /// The corner radii a popup window is cut with: the tab's and the body's. The classic uses
+    /// the tab's for both.
+    pub fn cut_radii(&self) -> (f32, f32) {
+        let body = if self.glass {
+            self.shape.radius_window
+        } else {
+            self.shape.radius_tab
+        };
+        (self.shape.radius_tab, body)
+    }
+}
+
 pub fn colors(design: &Design, dark: bool) -> &Colors {
     if dark { &design.dark } else { &design.light }
 }
@@ -465,6 +478,12 @@ mod tests {
         }
         assert_eq!(MASCOT.typography.weight_search, 400);
         assert_eq!(MASCOT.typography.weight_result, 400);
+    }
+
+    #[test]
+    fn the_cut_radii_are_the_tab_radius_twice_only_in_the_classic() {
+        assert_eq!(MASCOT.cut_radii(), (6.0, 6.0));
+        assert_eq!(GLASS.cut_radii(), (9.0, 14.0));
     }
 
     #[test]

@@ -2014,14 +2014,15 @@ fn shape_window(window: &slint::Window, tab_width: f32, tab_height: f32) {
     };
     let scale = window.scale_factor();
     let size = window.size();
-    let radius = active_design().shape.radius_tab;
+    let (tab_radius, body_radius) = active_design().cut_radii();
     shape_tabbed_window(
         hwnd,
         size.width as i32,
         size.height as i32,
         placement::physical(tab_width, scale),
         placement::physical(tab_height, scale),
-        placement::physical(radius, scale),
+        placement::physical(tab_radius, scale),
+        placement::physical(body_radius, scale),
     );
 }
 
