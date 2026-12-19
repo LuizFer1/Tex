@@ -282,6 +282,11 @@ pub fn translation(language: Language) -> &'static str {
     }
 }
 
+/// Whether the interface is in English, which also picks the 12-hour clock.
+pub fn is_english(language: Language) -> bool {
+    translation(language).is_empty()
+}
+
 pub fn apply_language(language: Language) {
     let _ = slint::select_bundled_translation(translation(language));
 }

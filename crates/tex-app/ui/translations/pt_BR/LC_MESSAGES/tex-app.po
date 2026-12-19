@@ -435,12 +435,6 @@ msgstr "nov"
 msgid "Dec"
 msgstr "dez"
 
-msgid "text · {0} characters · {1}"
-msgstr "texto · {0} caracteres · {1}"
-
-msgid "image · {0} × {1} · {2}"
-msgstr "imagem · {0} × {1} · {2}"
-
 msgid "Unfavorite"
 msgstr "Desfavoritar"
 
@@ -1304,3 +1298,21 @@ msgstr "Comandos do sistema"
 
 msgid "Type lock, sleep, empty recycle bin… in Tex."
 msgstr "Digite bloquear, suspender, esvaziar lixeira… no Tex."
+
+msgid "Copied from"
+msgstr "Copiado de"
+
+msgid "When"
+msgstr "Quando"
+
+msgid "Size"
+msgstr "Tamanho"
+
+msgid "Characters"
+msgstr "Caracteres"
+
+msgid "Dimensions"
+msgstr "Dimensões"
+
+msgid "{0} · {1} words"
+msgstr "{0} · {1} palavras"

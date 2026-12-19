@@ -12,5 +12,6 @@ pub use crypto::{KEY_LEN, Key, new_key, open, seal};
 pub use image::{Rgba, decode_png, dib_to_rgba, encode_png, rgba_to_dib, thumbnail};
 pub use retention::{DAY_MS, Retention, RowFacts, expired, next_expiry, storage_victims};
 pub use store::{
-    Content, EditError, HistoryFilter, Kind, NewEntry, OpenError, Preview, Store, Summary,
+    Content, Detail, DetailBody, EditError, HistoryFilter, Kind, NewEntry, OpenError, Preview,
+    Store, Summary,
 };

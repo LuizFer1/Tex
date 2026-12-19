@@ -54,7 +54,8 @@ use slint::{
     SharedPixelBuffer, SharedString, StandardListViewItem, VecModel, Weak,
 };
 use tex_clipboard::{
-    Content, EditError, HistoryFilter, Kind, Preview, Rgba, Summary, decode_png, rgba_to_dib,
+    Content, Detail, DetailBody, EditError, HistoryFilter, Kind, Preview, Rgba, Summary,
+    decode_png, rgba_to_dib,
 };
 use tex_ipc::{Filter, VolumeState, VolumeStatus};
 use tex_mask::{Builtin, GenSource};
@@ -73,7 +74,7 @@ use crate::clipboard_client::{
     history_folder, now_ms,
 };
 use crate::favorites::{Favorite, Favorites};
-use crate::history::{HistoryList, day_starts_through, size_parts, when_parts};
+use crate::history::{HistoryList, day_starts_through, size_parts, source_name, when_parts};
 use crate::icons::{IconCache, IconLoader, IconState};
 use crate::meta_client::{CACHE_SIZE as META_CACHE_SIZE, MetaCache, MetaLoader, wants_meta};
 use crate::onboarding::{Onboarding, Outcome};
@@ -100,7 +101,6 @@ slint::include_modules!();
 const ICON_CACHE_SIZE: usize = 256;
 const SEARCH_TAB: i32 = 1;
 const CLIPBOARD_TAB: i32 = 2;
-const PREVIEW_CHARS: usize = 100_000;
 const SUGGESTIONS: usize = 5;
 
 thread_local! {
@@ -4138,6 +4138,7 @@ fn hide_history(window: &HistoryWindow) {
     window.set_editing(false);
     window.set_confirm_delete(false);
     clear_content(window);
+    clear_detail(window);
     with_history(|history| {
         history.client.cancel_search();
         history.list = HistoryList::default();
@@ -4290,20 +4291,27 @@ fn clipboard_event(windows: &Windows, event: ClipboardEvent) {
             }
         }
         ClipboardEvent::Usage(_) => {}
+        ClipboardEvent::Detail(id, detail) => {
+            if visible {
+                detail_arrived(&window, id, detail);
+            }
+        }
         ClipboardEvent::RecentText(_) => {}
     }
 }
 
 fn history_rows(rows: &[Summary]) -> Vec<HistoryRow> {
     let now = local_time(now_ms());
-    let decimal = app::decimal_separator(with_app(|app| app.settings.general.language));
+    let language = with_app(|app| app.settings.general.language);
+    let decimal = app::decimal_separator(language);
+    let twelve_hour = app::is_english(language);
     rows.iter()
-        .map(|row| history_row(row, now, decimal))
+        .map(|row| history_row(row, now, decimal, twelve_hour))
         .collect()
 }
 
-fn history_row(summary: &Summary, now: LocalTime, decimal: char) -> HistoryRow {
-    let when = when_parts(local_time(summary.copied_at), now);
+fn history_row(summary: &Summary, now: LocalTime, decimal: char, twelve_hour: bool) -> HistoryRow {
+    let when = when_parts(local_time(summary.copied_at), now, twelve_hour);
     let size = size_parts(summary.size, decimal);
     let pixels =
         |value: Option<u32>| value.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
@@ -4406,6 +4414,7 @@ fn row_changed(window: &HistoryWindow, summary: &Summary) {
         window.set_editing(false);
         window.set_action_error(0);
         show_content(window);
+        with_history(|history| history.client.send(ClipboardCommand::Detail(summary.id)));
     }
     if history_filter(window) == HistoryFilter::Favorites && !summary.favorite {
         remove_rows(window, &[summary.id]);
@@ -4463,12 +4472,12 @@ fn sync_selection(window: &HistoryWindow) {
     });
     window.set_selected_headers(headers as i32);
     if changed {
-        window.set_expanded(true);
         window.set_renaming(false);
         window.set_editing(false);
         window.set_confirm_delete(false);
         window.set_action_error(0);
         show_content(window);
+        request_detail(window);
     }
 }
 
@@ -4487,6 +4496,63 @@ fn show_content(window: &HistoryWindow) {
             }
         }
     });
+}
+
+/// Clears the detail pane and asks the worker for the selected entry's detail. Every selection
+/// change asks again: the worker answers only the newest, and `detail_arrived` drops the rest.
+fn request_detail(window: &HistoryWindow) {
+    clear_detail(window);
+    with_history(|history| {
+        if let Some(id) = history.shown {
+            history.client.send(ClipboardCommand::Detail(id));
+        }
+    });
+}
+
+fn clear_detail(window: &HistoryWindow) {
+    window.set_detail_kind(-1);
+    window.set_detail_text(SharedString::default());
+    window.set_detail_image(Image::default());
+    window.set_detail_source(SharedString::default());
+    window.set_detail_chars(0);
+    window.set_detail_words(0);
+}
+
+/// Shows the detail of the selected entry; an answer for another entry is dropped.
+fn detail_arrived(window: &HistoryWindow, id: i64, detail: Option<Detail>) {
+    if with_history(|history| history.shown) != Some(id) {
+        return;
+    }
+    let Some(detail) = detail else {
+        return;
+    };
+    clear_detail(window);
+    window.set_detail_source(source_name(detail.source.as_deref()).into());
+    match detail.body {
+        DetailBody::Text {
+            head,
+            truncated,
+            chars,
+            words,
+        } => {
+            let count = |value: usize| i32::try_from(value).unwrap_or(i32::MAX);
+            window.set_detail_text(
+                if truncated {
+                    format!("{head}…")
+                } else {
+                    head
+                }
+                .into(),
+            );
+            window.set_detail_chars(count(chars));
+            window.set_detail_words(count(words));
+            window.set_detail_kind(0);
+        }
+        DetailBody::Image { image, .. } => {
+            window.set_detail_image(rgba_image(&image));
+            window.set_detail_kind(1);
+        }
+    }
 }
 
 /// Only one content request is on its way at a time; the newest selection is asked for
@@ -4539,8 +4605,6 @@ fn content_arrived(window: &HistoryWindow, visible: bool, id: i64, content: Opti
 fn clear_content(window: &HistoryWindow) {
     window.set_content_kind(-1);
     window.set_content_text(SharedString::default());
-    window.set_content_preview(SharedString::default());
-    window.set_content_image(Image::default());
 }
 
 fn set_content(window: &HistoryWindow, content: Option<&Content>) {
@@ -4548,25 +4612,10 @@ fn set_content(window: &HistoryWindow, content: Option<&Content>) {
     match content {
         Some(Content::Text(text)) => {
             window.set_content_text(text.as_str().into());
-            window.set_content_preview(preview(text).into());
             window.set_content_kind(0);
         }
-        Some(Content::Image { png, .. }) => match decode_png(png) {
-            Some(image) => {
-                window.set_content_image(rgba_image(&image));
-                window.set_content_kind(1);
-            }
-            None => window.set_content_kind(2),
-        },
+        Some(Content::Image { .. }) => window.set_content_kind(1),
         None => window.set_content_kind(2),
-    }
-}
-
-/// The start of a long text, so the panel lays out quickly.
-fn preview(text: &str) -> String {
-    match text.char_indices().nth(PREVIEW_CHARS) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_string(),
     }
 }
 

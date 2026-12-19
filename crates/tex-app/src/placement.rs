@@ -1,7 +1,7 @@
 use tex_platform::WorkArea;
 
 pub const POPUP_WIDTH: f32 = 700.0;
-pub const HISTORY_WIDTH: f32 = 640.0;
+pub const HISTORY_WIDTH: f32 = 900.0;
 pub const ONBOARDING_WIDTH: f32 = 640.0;
 pub const ONBOARDING_HEIGHT: f32 = 480.0;
 

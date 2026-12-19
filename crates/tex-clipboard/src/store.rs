@@ -4,6 +4,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::crypto::{Key, open, seal};
+use crate::image::{Rgba, decode_png, thumbnail};
 use crate::retention::{self, Retention, RowFacts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,30 @@ pub enum Content {
     Text(String),
     Image {
         png: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
+}
+
+/// What the history's detail pane shows for one entry, cut down so it stays light: the start
+/// of a text with its counts, or an image of at most the asked side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    /// The exe that wrote the copy, when known.
+    pub source: Option<String>,
+    pub body: DetailBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetailBody {
+    Text {
+        head: String,
+        truncated: bool,
+        chars: usize,
+        words: usize,
+    },
+    Image {
+        image: Rgba,
         width: u32,
         height: u32,
     },
@@ -97,7 +122,7 @@ pub enum EditError {
     Missing,
 }
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 const CHECK: &[u8] = b"tex-clipboard";
 const SUMMARY_CHARS: usize = 200;
 
@@ -113,7 +138,8 @@ CREATE TABLE IF NOT EXISTS entries (
     summary BLOB NOT NULL,
     content BLOB NOT NULL,
     width INTEGER,
-    height INTEGER
+    height INTEGER,
+    source BLOB
 );
 CREATE INDEX IF NOT EXISTS entries_copied_at ON entries (copied_at);
 ";
@@ -204,8 +230,8 @@ impl Store {
         Store::init(Connection::open_in_memory()?, key)
     }
 
-    /// Creates the schema in a new file and refuses one from a newer schema, which this
-    /// version would misread.
+    /// Creates the schema in a new file, adds what an older schema lacks, and refuses one from
+    /// a newer schema, which this version would misread.
     fn init(conn: Connection, key: Key) -> Result<Store, OpenError> {
         let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > SCHEMA_VERSION {
@@ -214,6 +240,14 @@ impl Store {
         conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
+        let has_source: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('entries') WHERE name = 'source')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_source {
+            conn.execute("ALTER TABLE entries ADD COLUMN source BLOB", [])?;
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let check: Option<Vec<u8>> = conn
             .query_row("SELECT value FROM meta WHERE key = 'check'", [], |row| {
@@ -257,6 +291,16 @@ impl Store {
     }
 
     pub fn insert(&mut self, entry: &NewEntry, copied_at: i64) -> rusqlite::Result<Summary> {
+        self.insert_from(entry, copied_at, None)
+    }
+
+    /// Like `insert`, remembering the exe that wrote the copy.
+    pub fn insert_from(
+        &mut self,
+        entry: &NewEntry,
+        copied_at: i64,
+        source: Option<&str>,
+    ) -> rusqlite::Result<Summary> {
         let (kind, summary, preview, content, size, width, height) = match entry {
             NewEntry::Text(text) => {
                 let summary = text_summary(text);
@@ -286,8 +330,8 @@ impl Store {
             ),
         };
         self.conn.execute(
-            "INSERT INTO entries (kind, copied_at, size, summary, content, width, height)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO entries (kind, copied_at, size, summary, content, width, height, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 kind as i64,
                 copied_at,
@@ -295,7 +339,10 @@ impl Store {
                 summary,
                 content,
                 width,
-                height
+                height,
+                source
+                    .filter(|source| !source.is_empty())
+                    .map(|source| seal(&self.key, source.as_bytes()))
             ],
         )?;
         Ok(Summary {
@@ -465,6 +512,54 @@ impl Store {
                 height: height.unwrap_or(0),
             }),
         })
+    }
+
+    /// The detail pane's data for `id`: at most `head_chars` characters of a text, or an image
+    /// of at most `max_side` pixels on its longer side. `Ok(None)` when the row is gone or its
+    /// content does not decrypt; a source that does not decrypt is left out.
+    pub fn detail(
+        &self,
+        id: i64,
+        head_chars: usize,
+        max_side: u32,
+    ) -> rusqlite::Result<Option<Detail>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT kind, content, source FROM entries WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        kind_from(row.get(0)?),
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Option<Vec<u8>>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((kind, sealed, source)) = row else {
+            return Ok(None);
+        };
+        let source = source.and_then(|sealed| self.open_text(&sealed));
+        let body = match kind {
+            Kind::Text => self.open_text(&sealed).map(|text| {
+                let cut = text.char_indices().nth(head_chars).map(|(end, _)| end);
+                DetailBody::Text {
+                    head: text[..cut.unwrap_or(text.len())].to_string(),
+                    truncated: cut.is_some(),
+                    chars: text.chars().count(),
+                    words: text.split_whitespace().count(),
+                }
+            }),
+            Kind::Image => open(&self.key, &sealed)
+                .and_then(|png| decode_png(&png))
+                .map(|full| DetailBody::Image {
+                    width: full.width,
+                    height: full.height,
+                    image: thumbnail(&full, max_side),
+                }),
+        };
+        Ok(body.map(|body| Detail { source, body }))
     }
 
     pub fn set_favorite(&mut self, id: i64, favorite: bool) -> rusqlite::Result<()> {
@@ -1060,5 +1155,169 @@ mod tests {
                 (first, "primeiro".to_string())
             ]
         );
+    }
+
+    const VERSION_1_SCHEMA: &str = "
+CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL);
+CREATE TABLE entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind INTEGER NOT NULL,
+    copied_at INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    name BLOB,
+    summary BLOB NOT NULL,
+    content BLOB NOT NULL,
+    width INTEGER,
+    height INTEGER
+);
+CREATE INDEX entries_copied_at ON entries (copied_at);
+";
+
+    fn version_1_history(path: &Path, key: &Key) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(VERSION_1_SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('check', ?1)",
+            [seal(key, CHECK)],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO entries (kind, copied_at, size, summary, content)
+             VALUES (0, ?1, 5, ?2, ?3)",
+            params![NOW, seal(key, b"velho"), seal(key, b"velho")],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+    }
+
+    #[test]
+    fn a_version_1_history_gains_the_source_column() {
+        let dir = temp_dir("migrate");
+        let path = dir.join("clipboard.db");
+        let key = new_key();
+        version_1_history(&path, &key);
+        let old = {
+            let mut store = Store::open(&path, key.clone()).unwrap();
+            let rows = store.page(HistoryFilter::All, None, 10).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].preview, Preview::Text("velho".into()));
+            let old = store.detail(rows[0].id, 100, 100).unwrap().unwrap();
+            assert_eq!(old.source, None);
+            let new = store
+                .insert_from(&text("novo"), NOW + 1, Some("OUTLOOK.EXE"))
+                .unwrap();
+            let detail = store.detail(new.id, 100, 100).unwrap().unwrap();
+            assert_eq!(detail.source.as_deref(), Some("OUTLOOK.EXE"));
+            old
+        };
+        assert!(matches!(old.body, DetailBody::Text { .. }));
+        let version: i32 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let store = Store::open(&path, key).unwrap();
+        assert_eq!(store.page(HistoryFilter::All, None, 10).unwrap().len(), 2);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_source_is_sealed_and_optional() {
+        let mut store = store();
+        let with = store
+            .insert_from(&text("a"), NOW, Some("notepad.exe"))
+            .unwrap()
+            .id;
+        let without = store.insert(&text("b"), NOW).unwrap().id;
+        let empty = store.insert_from(&text("c"), NOW, Some("")).unwrap().id;
+        let source = |id| store.detail(id, 10, 10).unwrap().unwrap().source;
+        assert_eq!(source(with).as_deref(), Some("notepad.exe"));
+        assert_eq!(source(without), None);
+        assert_eq!(source(empty), None);
+        let stored: Vec<u8> = store
+            .conn
+            .query_row("SELECT source FROM entries WHERE id = ?1", [with], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(!stored.windows(11).any(|window| window == b"notepad.exe"));
+        store
+            .conn
+            .execute("UPDATE entries SET source = x'00' WHERE id = ?1", [with])
+            .unwrap();
+        assert_eq!(source(with), None);
+    }
+
+    #[test]
+    fn text_detail_has_the_head_and_the_counts() {
+        let mut store = store();
+        let id = store
+            .insert(&text("olá  mundo\nde novo, outra vez"), NOW)
+            .unwrap()
+            .id;
+        let detail = store.detail(id, 5, 100).unwrap().unwrap();
+        assert_eq!(
+            detail.body,
+            DetailBody::Text {
+                head: "olá  ".into(),
+                truncated: true,
+                chars: 29,
+                words: 6
+            }
+        );
+        let whole = store.detail(id, 29, 100).unwrap().unwrap();
+        assert!(matches!(
+            whole.body,
+            DetailBody::Text { truncated: false, ref head, .. } if head.chars().count() == 29
+        ));
+        assert_eq!(store.detail(9_999, 5, 100).unwrap(), None);
+        store
+            .conn
+            .execute("UPDATE entries SET content = x'00' WHERE id = ?1", [id])
+            .unwrap();
+        assert_eq!(store.detail(id, 5, 100).unwrap(), None);
+    }
+
+    #[test]
+    fn image_detail_is_cut_to_the_longest_side() {
+        let mut store = store();
+        let big = Rgba {
+            width: 40,
+            height: 20,
+            pixels: vec![200; 40 * 20 * 4],
+        };
+        let id = store
+            .insert(
+                &NewEntry::Image {
+                    png: encode_png(&big),
+                    width: 40,
+                    height: 20,
+                    thumbnail: vec![1],
+                },
+                NOW,
+            )
+            .unwrap()
+            .id;
+        let Some(Detail {
+            body:
+                DetailBody::Image {
+                    image,
+                    width,
+                    height,
+                },
+            ..
+        }) = store.detail(id, 10, 16).unwrap()
+        else {
+            panic!("an image detail");
+        };
+        assert_eq!((width, height), (40, 20));
+        assert_eq!((image.width, image.height), (16, 8));
+        let small = store.detail(id, 10, 100).unwrap().unwrap();
+        assert!(matches!(
+            small.body,
+            DetailBody::Image { ref image, .. } if (image.width, image.height) == (40, 20)
+        ));
     }
 }

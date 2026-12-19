@@ -41,7 +41,34 @@ pub struct WhenParts {
     pub date: [i32; 3],
 }
 
-pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
+/// The program that wrote a copy, as the detail pane names it: the exe name without `.exe`.
+pub fn source_name(exe: Option<&str>) -> String {
+    let name = exe.unwrap_or_default().trim();
+    let stem = match name.len().checked_sub(4) {
+        Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".exe") => {
+            &name[..at]
+        }
+        _ => name,
+    };
+    stem.to_string()
+}
+
+/// `HH:MM`, or `h:mm AM` / `h:mm PM` when `twelve_hour`.
+pub fn clock_text(hour: u8, minute: u8, twelve_hour: bool) -> String {
+    if !twelve_hour {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    format!(
+        "{shown}:{minute:02} {}",
+        if hour < 12 { "AM" } else { "PM" }
+    )
+}
+
+pub fn when_parts(copied: LocalTime, now: LocalTime, twelve_hour: bool) -> WhenParts {
     let day = match days_since_epoch(now) - days_since_epoch(copied) {
         0 => 0,
         1 => 1,
@@ -49,7 +76,7 @@ pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
     };
     WhenParts {
         day,
-        time: format!("{:02}:{:02}", copied.hour, copied.minute),
+        time: clock_text(copied.hour, copied.minute, twelve_hour),
         date: [
             i32::from(copied.day),
             i32::from(copied.month),
@@ -235,7 +262,7 @@ mod tests {
 
     #[test]
     fn today_shows_the_time() {
-        let when = when_parts(at(2026, 10, 16, 9, 5), at(2026, 10, 16, 14, 2));
+        let when = when_parts(at(2026, 10, 16, 9, 5), at(2026, 10, 16, 14, 2), false);
         assert_eq!(
             when,
             WhenParts {
@@ -247,20 +274,43 @@ mod tests {
     }
 
     #[test]
+    fn the_source_is_the_exe_without_its_extension() {
+        assert_eq!(source_name(Some("OUTLOOK.EXE")), "OUTLOOK");
+        assert_eq!(source_name(Some("chrome.exe")), "chrome");
+        assert_eq!(source_name(Some("app.exe.config")), "app.exe.config");
+        assert_eq!(source_name(Some(".exe")), "");
+        assert_eq!(source_name(Some("ção.exe")), "ção");
+        assert_eq!(source_name(Some("é")), "é");
+        assert_eq!(source_name(None), "");
+    }
+
+    #[test]
+    fn english_shows_a_twelve_hour_clock() {
+        let time = |hour, minute| clock_text(hour, minute, true);
+        assert_eq!(time(0, 5), "12:05 AM");
+        assert_eq!(time(9, 30), "9:30 AM");
+        assert_eq!(time(12, 0), "12:00 PM");
+        assert_eq!(time(14, 32), "2:32 PM");
+        assert_eq!(time(23, 59), "11:59 PM");
+        let when = when_parts(at(2026, 10, 16, 14, 2), at(2026, 10, 16, 15, 0), true);
+        assert_eq!(when.time, "2:02 PM");
+    }
+
+    #[test]
     fn yesterday_across_days_months_and_years() {
         assert_eq!(
-            when_parts(at(2026, 10, 15, 23, 59), at(2026, 10, 16, 0, 1)).day,
+            when_parts(at(2026, 10, 15, 23, 59), at(2026, 10, 16, 0, 1), false).day,
             1
         );
         assert_eq!(
-            when_parts(at(2026, 9, 30, 8, 0), at(2026, 10, 1, 8, 0)).day,
+            when_parts(at(2026, 9, 30, 8, 0), at(2026, 10, 1, 8, 0), false).day,
             1
         );
         assert_eq!(
-            when_parts(at(2028, 2, 29, 8, 0), at(2028, 3, 1, 8, 0)).day,
+            when_parts(at(2028, 2, 29, 8, 0), at(2028, 3, 1, 8, 0), false).day,
             1
         );
-        let new_year = when_parts(at(2025, 12, 31, 22, 10), at(2026, 1, 1, 0, 0));
+        let new_year = when_parts(at(2025, 12, 31, 22, 10), at(2026, 1, 1, 0, 0), false);
         assert_eq!(new_year.day, 1);
         assert_eq!(new_year.time, "22:10");
         assert_eq!(new_year.date, [31, 12, 2025]);
@@ -269,19 +319,19 @@ mod tests {
     #[test]
     fn other_days_show_the_date() {
         assert_eq!(
-            when_parts(at(2026, 10, 14, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2026, 10, 14, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2025, 10, 15, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2025, 10, 15, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2026, 10, 17, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2026, 10, 17, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2026, 3, 2, 7, 30), at(2026, 10, 16, 8, 0)).date,
+            when_parts(at(2026, 3, 2, 7, 30), at(2026, 10, 16, 8, 0), false).date,
             [2, 3, 2026]
         );
     }

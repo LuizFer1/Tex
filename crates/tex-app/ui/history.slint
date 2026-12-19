@@ -92,6 +92,11 @@ export global HistoryText {
         return @tr("Dec");
     }
 
+    /// The full date and time of a copy, like "18 Dec 2026, 2:32 PM".
+    public pure function full-date(row: HistoryRow) -> string {
+        return row.date-day + " " + self.month(row.date-month) + " " + row.date-year + ", " + row.time;
+    }
+
     public pure function day-label(row: HistoryRow, current-year: int) -> string {
         if row.day == 0 {
             return @tr("Today");
@@ -103,12 +108,35 @@ export global HistoryText {
     }
 }
 
+
+component MetaRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    spacing: 12px;
+    Text {
+        width: 104px;
+        text: root.label;
+        font-size: 12px;
+        color: Tokens.muted;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: 12px;
+        color: Tokens.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 export component HistoryWindow inherits Window {
     title: @tr("Clipboard history");
     no-frame: true;
     always-on-top: true;
-    width: 640px;
-    height: 618px;
+    width: 900px;
+    height: 560px;
     background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
     forward-focus: input;
@@ -129,11 +157,17 @@ export component HistoryWindow inherits Window {
     out property <length> tab-width: frame.tab-width;
     out property <length> tab-height: frame.tab-height;
 
+    // The full content of the selected entry, which copying, editing and masking use:
     // -1 nothing or loading, 0 text, 1 image, 2 unreadable
     in property <int> content-kind: -1;
     in property <string> content-text;
-    in property <string> content-preview;
-    in property <image> content-image;
+    // What the detail pane shows, from the worker's Detail: -1 nothing or loading, 0 text, 1 image
+    in property <int> detail-kind: -1;
+    in property <string> detail-text;
+    in property <image> detail-image;
+    in property <string> detail-source;
+    in property <int> detail-chars;
+    in property <int> detail-words;
     in-out property <bool> renaming;
     in-out property <bool> editing;
     in-out property <bool> confirm-delete;
@@ -180,21 +214,16 @@ export component HistoryWindow inherits Window {
     }
     changed selected => {
         root.close-panel();
-        root.expanded = true;
-        root.reveal();
-    }
-    changed selected-height => {
         root.reveal();
     }
 
-    property <length> card-height: 50px;
+    property <length> row-height: 44px;
     property <length> day-height: 30px;
-    property <length> selected-height: root.card-height;
-    in-out property <bool> expanded: true;
-    property <length> current-top: 4px + root.selected *root.card-height + root.selected-headers * root.day-height + list.content-y;
+    property <length> current-top: 4px + root.selected * root.row-height + root.selected-headers * root.day-height + list.content-y;
     property <bool> has-selection: root.selected >= 0 && root.selected < root.rows.length;
     property <HistoryRow> current: root.rows[root.selected];
     property <bool> usable: root.has-selection && !root.current.unreadable;
+    property <bool> empty: root.rows.length == 0 && !root.searching;
     property <string> rename-draft;
     property <string> edit-draft;
     property <string> primary-action: root.paste-by-default ? @tr("Copy and paste") : @tr("Copy");
@@ -211,7 +240,6 @@ export component HistoryWindow inherits Window {
         root.editing = false;
         root.confirm-delete = false;
         root.action-error = 0;
-        root.expanded = true;
         list.content-y = 0;
         input.focus();
     }
@@ -260,8 +288,8 @@ export component HistoryWindow inherits Window {
         }
         if root.current-top < 0 {
             list.content-y -= root.current-top;
-        } else if root.current-top + root.selected-height > list.height {
-            list.content-y -= root.current-top + root.selected-height - list.height;
+        } else if root.current-top + root.row-height > list.height {
+            list.content-y -= root.current-top + root.row-height - list.height;
         }
     }
 
@@ -273,7 +301,6 @@ export component HistoryWindow inherits Window {
     function start-rename() {
         if root.usable {
             root.rename-draft = root.current.named ? root.current.title : "";
-            root.expanded = true;
             root.confirm-delete = false;
             root.editing = false;
             root.renaming = true;
@@ -283,7 +310,6 @@ export component HistoryWindow inherits Window {
     function start-edit() {
         if root.usable && root.current.kind == 0 && root.content-kind == 0 {
             root.edit-draft = root.content-text;
-            root.expanded = true;
             root.confirm-delete = false;
             root.renaming = false;
             root.action-error = 0;
@@ -304,7 +330,6 @@ export component HistoryWindow inherits Window {
         if root.current.favorite {
             root.renaming = false;
             root.editing = false;
-            root.expanded = true;
             root.confirm-delete = true;
         } else {
             root.delete(root.selected);
@@ -511,326 +536,135 @@ export component HistoryWindow inherits Window {
                 }
             }
 
+
             Rectangle {
                 vertical-stretch: 1;
 
-                list := Flickable {
-                    width: parent.width;
-                    height: parent.height;
-                    content-height: cards.preferred-height;
-                    changed content-y => {
-                        if self.height - self.content-y >= self.content-height - 8 * root.card-height {
-                            root.load-more();
-                        }
-                    }
+                Rectangle {
+                    visible: !root.empty;
 
-                    cards := VerticalLayout {
-                        width: list.width;
-                        padding-top: 4px;
-                        padding-bottom: 12px;
-                        for row[index] in root.rows: Rectangle {
-                            property <bool> day-start: index == 0 || !HistoryText.same-day(root.rows[index - 1], row);
-                            property <bool> is-selected: index == root.selected;
-                            property <bool> open: self.is-selected && root.expanded;
+                    HorizontalLayout {
+                        Rectangle {
+                            width: 360px;
+                            clip: true;
 
-                            changed height => {
-                                if self.is-selected {
-                                    root.selected-height = self.height - (self.day-start ? root.day-height : 0px);
-                                }
-                            }
-
-                            VerticalLayout {
-                                if day-start: HorizontalLayout {
-                                    height: root.day-height;
-                                    padding-left: 20px;
-                                    Kicker {
-                                        text: Tokens.glass ? HistoryText.day-label(row, root.current-year) : HistoryText.day-label(row, root.current-year).to-uppercase();
-                                        font-family: Tokens.glass ? Tokens.ui-font : Tokens.mono-font;
-                                        font-size: Tokens.glass ? Tokens.size-label - 2px : Tokens.size-kicker;
-                                        font-weight: Tokens.glass ? 800 : 500;
-                                        letter-spacing: Tokens.glass ? 0px : Tokens.size-kicker * 0.08;
-                                        vertical-alignment: bottom;
+                            list := Flickable {
+                                width: parent.width;
+                                height: parent.height;
+                                content-height: cards.preferred-height;
+                                changed content-y => {
+                                    if self.height - self.content-y >= self.content-height - 8 * root.row-height {
+                                        root.load-more();
                                     }
                                 }
-                                HorizontalLayout {
-                                    padding-left: 10px;
-                                    padding-right: 10px;
-                                    padding-top: 2px;
-                                    padding-bottom: 2px;
-                                    card := Rectangle {
-                                        border-radius: Tokens.radius-card;
-                                        background: is-selected ? (Tokens.glass ? Tokens.selection : Tokens.paper-2) : touch.has-hover ? Tokens.row-hover : transparent;
-                                        border-width: is-selected && !Tokens.glass ? Tokens.border-strong : 0px;
-                                        border-color: Tokens.action;
 
-                                        if is-selected: SelectionRing {}
-
-                                        touch := TouchArea {
-                                            clicked => {
-                                                if is-selected {
-                                                    if !root.renaming && !root.editing && !root.confirm-delete {
-                                                        root.expanded = !root.expanded;
-                                                    }
-                                                } else {
-                                                    root.select(index);
-                                                }
-                                            }
-                                            double-clicked => {
-                                                root.select(index);
-                                                if !row.unreadable {
-                                                    root.pick(index, false);
-                                                }
-                                            }
-                                        }
+                                cards := VerticalLayout {
+                                    width: list.width;
+                                    padding-top: 4px;
+                                    padding-bottom: 12px;
+                                    for row[index] in root.rows: Rectangle {
+                                        property <bool> day-start: index == 0 || !HistoryText.same-day(root.rows[index - 1], row);
+                                        property <bool> is-selected: index == root.selected;
 
                                         VerticalLayout {
-                                            HorizontalLayout {
-                                                min-height: root.card-height - 4px;
-                                                padding-left: 10px;
-                                                padding-right: 10px;
-                                                spacing: 10px;
-                                                Text {
-                                                    width: 44px;
-                                                    text: row.time;
-                                                    font-family: Tokens.mono-font;
-                                                    font-size: Tokens.size-meta;
-                                                    color: Tokens.muted;
-                                                    vertical-alignment: center;
-                                                }
-                                                if row.kind == 1 && !row.unreadable: VerticalLayout {
-                                                    alignment: center;
-                                                    Rectangle {
-                                                        width: 44px;
-                                                        height: 28px;
-                                                        border-radius: 2px;
-                                                        border-width: Tokens.border-control;
-                                                        border-color: Tokens.control-off;
-                                                        clip: true;
-                                                        Image {
-                                                            width: parent.width;
-                                                            height: parent.height;
-                                                            source: row.thumbnail;
-                                                            image-fit: cover;
-                                                        }
-                                                    }
-                                                }
-                                                if row.kind != 1 || row.unreadable: Icon {
-                                                    width: 15px;
-                                                    source: row.unreadable ? Icons.warning : Icons.file-text;
-                                                    tint: row.unreadable ? Tokens.muted : Tokens.type-file;
-                                                }
-                                                if !(open && root.renaming): Text {
-                                                    horizontal-stretch: 1;
-                                                    text: HistoryText.title(row);
-                                                    font-size: Tokens.size-label;
-                                                    font-weight: Tokens.weight-result;
-                                                    font-italic: row.unreadable;
-                                                    color: Tokens.ink;
-                                                    vertical-alignment: center;
-                                                    overflow: elide;
-                                                }
-                                                if open && root.renaming: VerticalLayout {
-                                                    horizontal-stretch: 1;
-                                                    alignment: center;
-                                                    TextField {
-                                                        height: 30px;
-                                                        boxed: true;
-                                                        font-weight: 500;
-                                                        text <=> root.rename-draft;
-                                                        init => {
-                                                            self.focus();
-                                                            self.select-all();
-                                                        }
-                                                        accepted => {
-                                                            root.rename(root.selected, root.rename-draft);
-                                                        }
-                                                    }
-                                                }
-                                                if row.kind == 1 && !row.unreadable && row.width > 0: Text {
-                                                    text: @tr("{0} × {1}", row.width, row.height);
-                                                    font-family: Tokens.mono-font;
-                                                    font-size: Tokens.size-kicker;
-                                                    color: Tokens.muted;
-                                                    vertical-alignment: center;
-                                                }
-                                                Rectangle {
-                                                    width: 16px;
-                                                    if row.favorite: Icon {
-                                                        width: 13px;
-                                                        source: Icons.star;
-                                                        tint: Tokens.action;
-                                                    }
+                                            if day-start: HorizontalLayout {
+                                                height: root.day-height;
+                                                padding-left: 20px;
+                                                Kicker {
+                                                    text: Tokens.glass ? HistoryText.day-label(row, root.current-year) : HistoryText.day-label(row, root.current-year).to-uppercase();
+                                                    font-family: Tokens.glass ? Tokens.ui-font : Tokens.mono-font;
+                                                    font-size: Tokens.glass ? Tokens.size-label - 2px : Tokens.size-kicker;
+                                                    font-weight: Tokens.glass ? 800 : 500;
+                                                    letter-spacing: Tokens.glass ? 0px : Tokens.size-kicker * 0.08;
+                                                    vertical-alignment: bottom;
                                                 }
                                             }
+                                            Rectangle {
+                                                height: root.row-height;
 
-                                            if open: VerticalLayout {
-                                                padding-left: 64px;
-                                                padding-right: 12px;
-                                                padding-bottom: 12px;
-                                                spacing: 10px;
+                                                card := Rectangle {
+                                                    x: 8px;
+                                                    y: 2px;
+                                                    width: parent.width - 16px;
+                                                    height: parent.height - 4px;
+                                                    border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+                                                    background: is-selected ? Tokens.selection : touch.has-hover ? Tokens.row-hover : transparent;
 
-                                                if root.editing: TextArea {
-                                                    height: 180px;
-                                                    text <=> root.edit-draft;
-                                                    init => {
-                                                        self.focus();
-                                                    }
-                                                }
-                                                if !root.editing && root.content-kind == 0: Rectangle {
-                                                    height: min(180px, preview.preferred-height + 16px);
-                                                    background: Tokens.field;
-                                                    border-width: Tokens.border-control;
-                                                    border-color: Tokens.border;
-                                                    border-radius: Tokens.radius-control;
-                                                    clip: true;
-                                                    read := Flickable {
-                                                        x: 10px;
-                                                        y: 8px;
-                                                        width: parent.width - 20px - Tokens.scrollbar-width;
-                                                        height: parent.height - 16px;
-                                                        content-height: preview.preferred-height;
-                                                        preview := Text {
-                                                            width: read.width;
-                                                            text: root.content-preview;
-                                                            font-family: Tokens.mono-font;
-                                                            font-size: Tokens.size-body;
-                                                            color: Tokens.ink;
-                                                            wrap: word-wrap;
-                                                        }
-                                                    }
-                                                    ScrollBar {
-                                                        x: parent.width - self.width - 2px;
-                                                        height: parent.height;
-                                                        viewport-y <=> read.content-y;
-                                                        viewport-height: read.content-height;
-                                                        visible-height: read.height;
-                                                    }
-                                                }
-                                                if root.content-kind == 1: Image {
-                                                    height: 180px;
-                                                    source: root.content-image;
-                                                    image-fit: contain;
-                                                }
-                                                if root.content-kind == 2: Text {
-                                                    text: @tr("Unreadable entry");
-                                                    font-size: Tokens.size-body;
-                                                    color: Tokens.muted;
-                                                }
+                                                    if is-selected: SelectionRing {}
 
-                                                if root.content-kind == 0 || root.content-kind == 1: Text {
-                                                    text: root.content-kind == 0
-                                                        ? @tr("text · {0} characters · {1}", root.content-text.character-count, HistoryText.size(row))
-                                                        : @tr("image · {0} × {1} · {2}", row.width, row.height, HistoryText.size(row));
-                                                    font-family: Tokens.mono-font;
-                                                    font-size: Tokens.size-kicker;
-                                                    color: Tokens.muted;
-                                                }
-
-                                                if root.renaming: HorizontalLayout {
-                                                    spacing: 6px;
-                                                    alignment: start;
-                                                    Button { kind: ButtonKind.primary; key: "enter"; text: @tr("Save"); clicked => { root.rename(root.selected, root.rename-draft); } }
-                                                    Button { key: "esc"; text: @tr("Cancel"); clicked => { root.renaming = false; } }
-                                                }
-                                                if root.editing: HorizontalLayout {
-                                                    spacing: 6px;
-                                                    alignment: start;
-                                                    Button { kind: ButtonKind.primary; key: "ctrl S"; text: @tr("Save"); clicked => { root.edit(root.selected, root.edit-draft); } }
-                                                    Button { key: "esc"; text: @tr("Cancel"); clicked => { root.editing = false; root.action-error = 0; } }
-                                                }
-                                                if root.confirm-delete: HorizontalLayout {
-                                                    spacing: 6px;
-                                                    Text {
-                                                        horizontal-stretch: 1;
-                                                        text: @tr("Delete this favorite?");
-                                                        font-size: Tokens.size-label;
-                                                        color: Tokens.ink;
-                                                        vertical-alignment: center;
-                                                    }
-                                                    Button {
-                                                        kind: ButtonKind.danger-filled;
-                                                        key: "enter";
-                                                        text: @tr("Yes");
+                                                    touch := TouchArea {
                                                         clicked => {
-                                                            root.confirm-delete = false;
-                                                            root.delete(root.selected);
-                                                            bar.show-toast(@tr("entry deleted"));
+                                                            if !is-selected {
+                                                                root.select(index);
+                                                            }
+                                                        }
+                                                        double-clicked => {
+                                                            root.select(index);
+                                                            if !row.unreadable {
+                                                                root.pick(index, false);
+                                                            }
                                                         }
                                                     }
-                                                    Button { key: "esc"; text: @tr("No"); clicked => { root.confirm-delete = false; } }
-                                                }
-                                                if !root.renaming && !root.editing && !root.confirm-delete: GridLayout {
-                                                    spacing: 6px;
-                                                    Button {
-                                                        row: 0;
-                                                        col: 0;
-                                                        horizontal-stretch: 0;
-                                                        kind: ButtonKind.primary;
-                                                        key: "enter";
-                                                        text: root.primary-action;
-                                                        enabled: root.usable && root.content-kind != 2;
-                                                        clicked => { root.pick(root.selected, false); }
-                                                    }
-                                                    Button {
-                                                        row: 0;
-                                                        col: 1;
-                                                        horizontal-stretch: 0;
-                                                        key: "ctrl enter";
-                                                        text: root.other-action;
-                                                        enabled: root.usable && root.content-kind != 2;
-                                                        clicked => { root.pick(root.selected, true); }
-                                                    }
-                                                    Button {
-                                                        row: 0;
-                                                        col: 2;
-                                                        horizontal-stretch: 0;
-                                                        visible: root.current.kind == 0;
-                                                        key: "ctrl M";
-                                                        text: @tr("Mask");
-                                                        enabled: root.usable && root.content-kind == 0;
-                                                        clicked => { root.start-mask(); }
-                                                    }
-                                                    Button {
-                                                        row: 1;
-                                                        col: 0;
-                                                        horizontal-stretch: 0;
-                                                        key: "ctrl D";
-                                                        text: root.current.favorite ? @tr("Unfavorite") : @tr("Favorite");
-                                                        enabled: root.usable;
-                                                        clicked => { root.toggle-favorite-selected(); }
-                                                    }
-                                                    Button {
-                                                        row: 1;
-                                                        col: 1;
-                                                        horizontal-stretch: 0;
-                                                        key: "F2";
-                                                        text: @tr("Rename");
-                                                        enabled: root.usable;
-                                                        clicked => { root.start-rename(); }
-                                                    }
-                                                    Button {
-                                                        row: 1;
-                                                        col: 2;
-                                                        horizontal-stretch: 0;
-                                                        visible: root.current.kind == 0;
-                                                        key: "ctrl E";
-                                                        text: @tr("Edit");
-                                                        enabled: root.usable && root.content-kind == 0;
-                                                        clicked => { root.start-edit(); }
-                                                    }
-                                                    Rectangle {
-                                                        row: 1;
-                                                        col: 3;
-                                                        horizontal-stretch: 1;
-                                                    }
-                                                    Button {
-                                                        row: 1;
-                                                        col: 4;
-                                                        horizontal-stretch: 0;
-                                                        kind: ButtonKind.danger;
-                                                        key: "del";
-                                                        text: @tr("Delete");
-                                                        clicked => { root.request-delete(); }
+
+                                                    HorizontalLayout {
+                                                        padding-left: 8px;
+                                                        padding-right: 12px;
+                                                        spacing: 10px;
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            if row.kind == 1 && !row.unreadable: Rectangle {
+                                                                width: 28px;
+                                                                height: 28px;
+                                                                border-radius: 5px;
+                                                                border-width: Tokens.border-control;
+                                                                border-color: Tokens.control-off;
+                                                                clip: true;
+                                                                Image {
+                                                                    width: parent.width;
+                                                                    height: parent.height;
+                                                                    source: row.thumbnail;
+                                                                    image-fit: cover;
+                                                                }
+                                                            }
+                                                            if row.kind != 1 || row.unreadable: Rectangle {
+                                                                width: 28px;
+                                                                height: 28px;
+                                                                border-radius: 7px;
+                                                                background: Tokens.action-tint;
+                                                                Icon {
+                                                                    width: 15px;
+                                                                    source: row.unreadable ? Icons.warning : Icons.file-text;
+                                                                    tint: row.unreadable ? Tokens.muted : Tokens.action-strong;
+                                                                }
+                                                            }
+                                                        }
+                                                        Text {
+                                                            horizontal-stretch: 1;
+                                                            text: HistoryText.title(row);
+                                                            font-size: Tokens.size-label;
+                                                            font-weight: Tokens.weight-result;
+                                                            font-italic: row.unreadable;
+                                                            color: is-selected ? Tokens.selected-ink : Tokens.ink;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                        if row.favorite: VerticalLayout {
+                                                            alignment: center;
+                                                            Icon {
+                                                                width: 13px;
+                                                                source: Icons.star;
+                                                                tint: Tokens.action;
+                                                            }
+                                                        }
+                                                        Text {
+                                                            width: 56px;
+                                                            text: row.time;
+                                                            font-family: Tokens.mono-font;
+                                                            font-size: Tokens.size-meta;
+                                                            color: is-selected ? Tokens.selected-muted : Tokens.muted;
+                                                            horizontal-alignment: right;
+                                                            vertical-alignment: center;
+                                                        }
                                                     }
                                                 }
                                             }
@@ -838,19 +672,214 @@ export component HistoryWindow inherits Window {
                                     }
                                 }
                             }
+
+                            ScrollBar {
+                                x: parent.width - self.width - 2px;
+                                height: parent.height;
+                                viewport-y <=> list.content-y;
+                                viewport-height: list.content-height;
+                                visible-height: list.height;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            background: Tokens.border;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+
+                            if root.has-selection: VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 14px;
+                                padding-bottom: 14px;
+                                spacing: 12px;
+
+                                if root.renaming: TextField {
+                                    height: 30px;
+                                    boxed: true;
+                                    font-weight: 500;
+                                    text <=> root.rename-draft;
+                                    init => {
+                                        self.focus();
+                                        self.select-all();
+                                    }
+                                    accepted => {
+                                        root.rename(root.selected, root.rename-draft);
+                                    }
+                                }
+
+                                Rectangle {
+                                    vertical-stretch: 1;
+
+                                    if root.editing: TextArea {
+                                        text <=> root.edit-draft;
+                                        init => {
+                                            self.focus();
+                                        }
+                                    }
+                                    if !root.editing: Rectangle {
+                                        background: Tokens.field;
+                                        border-width: Tokens.border-control;
+                                        border-color: Tokens.border;
+                                        border-radius: Tokens.radius-control;
+                                        clip: true;
+
+                                        if root.detail-kind == 0: Rectangle {
+                                            read := Flickable {
+                                                x: 12px;
+                                                y: 10px;
+                                                width: parent.width - 24px - Tokens.scrollbar-width;
+                                                height: parent.height - 20px;
+                                                content-height: preview.preferred-height;
+                                                preview := Text {
+                                                    width: read.width;
+                                                    text: root.detail-text;
+                                                    font-family: Tokens.mono-font;
+                                                    font-size: Tokens.size-body;
+                                                    color: Tokens.ink;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                            ScrollBar {
+                                                x: parent.width - self.width - 2px;
+                                                height: parent.height;
+                                                viewport-y <=> read.content-y;
+                                                viewport-height: read.content-height;
+                                                visible-height: read.height;
+                                            }
+                                        }
+                                        if root.detail-kind == 1: Image {
+                                            x: 8px;
+                                            y: 8px;
+                                            width: parent.width - 16px;
+                                            height: parent.height - 16px;
+                                            source: root.detail-image;
+                                            image-fit: contain;
+                                        }
+                                        if root.content-kind == 2: Text {
+                                            text: @tr("Unreadable entry");
+                                            font-size: Tokens.size-body;
+                                            color: Tokens.muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    if root.detail-source != "": MetaRow {
+                                        label: @tr("Copied from");
+                                        value: root.detail-source;
+                                    }
+                                    MetaRow {
+                                        label: @tr("When");
+                                        value: HistoryText.full-date(root.current);
+                                    }
+                                    if !root.current.unreadable: MetaRow {
+                                        label: @tr("Size");
+                                        value: HistoryText.size(root.current);
+                                    }
+                                    if root.detail-kind == 0: MetaRow {
+                                        label: @tr("Characters");
+                                        value: @tr("{0} · {1} words", root.detail-chars, root.detail-words);
+                                    }
+                                    if root.current.kind == 1 && !root.current.unreadable && root.current.width > 0: MetaRow {
+                                        label: @tr("Dimensions");
+                                        value: @tr("{0} × {1}", root.current.width, root.current.height);
+                                    }
+                                }
+
+                                if root.renaming: HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Button { kind: ButtonKind.primary; key: "enter"; text: @tr("Save"); clicked => { root.rename(root.selected, root.rename-draft); } }
+                                    Button { key: "esc"; text: @tr("Cancel"); clicked => { root.renaming = false; } }
+                                }
+                                if root.editing: HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Button { kind: ButtonKind.primary; key: "ctrl S"; text: @tr("Save"); clicked => { root.edit(root.selected, root.edit-draft); } }
+                                    Button { key: "esc"; text: @tr("Cancel"); clicked => { root.editing = false; root.action-error = 0; } }
+                                }
+                                if root.confirm-delete: HorizontalLayout {
+                                    spacing: 6px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: @tr("Delete this favorite?");
+                                        font-size: Tokens.size-label;
+                                        color: Tokens.ink;
+                                        vertical-alignment: center;
+                                    }
+                                    Button {
+                                        kind: ButtonKind.danger-filled;
+                                        key: "enter";
+                                        text: @tr("Yes");
+                                        clicked => {
+                                            root.confirm-delete = false;
+                                            root.delete(root.selected);
+                                            bar.show-toast(@tr("entry deleted"));
+                                        }
+                                    }
+                                    Button { key: "esc"; text: @tr("No"); clicked => { root.confirm-delete = false; } }
+                                }
+                                if !root.renaming && !root.editing && !root.confirm-delete: HorizontalLayout {
+                                    spacing: 6px;
+                                    Button {
+                                        kind: ButtonKind.primary;
+                                        has-icon: true;
+                                        icon: Icons.enter;
+                                        text: root.primary-action;
+                                        enabled: root.usable && root.content-kind != 2;
+                                        clicked => { root.pick(root.selected, false); }
+                                    }
+                                    Button {
+                                        text: root.other-action;
+                                        enabled: root.usable && root.content-kind != 2;
+                                        clicked => { root.pick(root.selected, true); }
+                                    }
+                                    if root.current.kind == 0: Button {
+                                        text: @tr("Mask");
+                                        enabled: root.usable && root.content-kind == 0;
+                                        clicked => { root.start-mask(); }
+                                    }
+                                    Button {
+                                        has-icon: true;
+                                        icon: Icons.star;
+                                        tip: root.current.favorite ? @tr("Unfavorite") : @tr("Favorite");
+                                        enabled: root.usable;
+                                        clicked => { root.toggle-favorite-selected(); }
+                                    }
+                                    Button {
+                                        text: @tr("Rename");
+                                        enabled: root.usable;
+                                        clicked => { root.start-rename(); }
+                                    }
+                                    if root.current.kind == 0: Button {
+                                        text: @tr("Edit");
+                                        enabled: root.usable && root.content-kind == 0;
+                                        clicked => { root.start-edit(); }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
+                                    Button {
+                                        kind: ButtonKind.danger;
+                                        has-icon: true;
+                                        icon: Icons.trash;
+                                        tip: @tr("Delete");
+                                        clicked => { root.request-delete(); }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                ScrollBar {
-                    x: parent.width - self.width - 2px;
-                    height: parent.height;
-                    viewport-y <=> list.content-y;
-                    viewport-height: list.content-height;
-                    visible-height: list.height;
-                }
-
-                if root.rows.length == 0 && !root.searching: EmptyState {
+                if root.empty: EmptyState {
                     width: parent.width;
                     height: parent.height;
                     art: Tokens.art-clipboard;

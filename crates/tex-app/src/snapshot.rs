@@ -28,7 +28,7 @@ use crate::{
     SettingsWindow, Tokens, actions, app, gen_cmd, mask_cmd,
 };
 
-const HISTORY_HEIGHT: f32 = 618.0;
+const HISTORY_HEIGHT: f32 = 560.0;
 const SETTINGS_WIDTH: f32 = 740.0;
 const SETTINGS_HEIGHT: f32 = 690.0;
 const ROUNDS: usize = 4;
@@ -669,57 +669,54 @@ fn history_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn 
     let text = |title: &str, size: u64, when: LocalTime, favorite: bool| {
         history_row(0, title, size, when, now, favorite)
     };
-    let mut thumbnail = history_row(1, "", 48_213, at(18, 15, 2), now, false);
-    thumbnail.thumbnail = sample_thumbnail();
-    thumbnail.width = 1280;
-    thumbnail.height = 720;
+    let image = |name: &str, size: u64, when: LocalTime, favorite: bool| {
+        let mut row = history_row(1, name, size, when, now, favorite);
+        row.thumbnail = sample_thumbnail();
+        row.width = 1920;
+        row.height = 1080;
+        row
+    };
+    let quote = "Olá, Marina!\n\nSegue o orçamento revisado com os ajustes que combinamos na reunião de ontem:\n\n- estrutura metálica: R$ 18.400,00\n- mão de obra (12 dias): R$ 9.600,00\n- frete e montagem: R$ 1.250,00\n\nTotal: R$ 29.250,00. Validade de 15 dias.";
     let rows = vec![
         text(
-            "Reunião de alinhamento às 15h, sala 3",
-            38,
-            at(18, 16, 31),
+            "Olá, Marina! Segue o orçamento revisado com os ajustes que combinamos na reunião de ontem",
+            quote.len() as u64,
+            at(18, 14, 32),
             false,
         ),
+        image("captura-tela-01.png", 48_213, at(18, 14, 10), false),
         text(
-            "https://example.com/docs/guia-de-uso?versao=2",
+            "https://github.com/LuizFer1/Tex/releases/latest",
             47,
-            at(18, 16, 12),
+            at(18, 13, 58),
             true,
         ),
+        text("482.193.570-09", 14, at(18, 11, 20), false),
         text(
-            "Segue o relatório mensal em anexo. Qualquer dúvida, é só chamar.",
-            66,
-            at(18, 15, 44),
+            "SELECT * FROM pedidos WHERE status = 'aberto' ORDER BY criado_em DESC",
+            69,
+            at(18, 10, 2),
             false,
         ),
-        thumbnail,
-        text(
-            "SELECT nome, email FROM clientes WHERE ativo = 1;",
-            51,
-            at(17, 18, 20),
-            false,
-        ),
-        text("123.456.789-09", 14, at(17, 11, 5), false),
-        text(
-            "Lista de compras: café, pão, leite, ovos",
-            41,
-            at(16, 9, 30),
-            false,
-        ),
+        image("logo-cliente.png", 15_480, at(17, 18, 45), true),
+        text("Reunião às 15h na sala 3", 26, at(17, 16, 11), false),
     ];
     let dates: Vec<[i32; 3]> = rows
         .iter()
         .map(|r| [r.date_day, r.date_month, r.date_year])
         .collect();
-    let selected = 1;
+    let selected = 0;
     window.set_current_year(i32::from(now.year));
     window.set_rows(ModelRc::new(VecModel::from(rows)));
     window.set_selected(selected);
     window.set_selected_headers(day_starts_through(&dates, selected as usize) as i32);
-    let content = "https://example.com/docs/guia-de-uso?versao=2";
-    window.set_content_text(content.into());
-    window.set_content_preview(content.into());
+    window.set_content_text(quote.into());
     window.set_content_kind(0);
+    window.set_detail_text(quote.into());
+    window.set_detail_chars(quote.chars().count() as i32);
+    window.set_detail_words(quote.split_whitespace().count() as i32);
+    window.set_detail_source("outlook".into());
+    window.set_detail_kind(0);
     Ok(window)
 }
 
@@ -742,7 +739,7 @@ fn history_row(
     now: LocalTime,
     favorite: bool,
 ) -> HistoryRow {
-    let parts = when_parts(when, now);
+    let parts = when_parts(when, now, false);
     let size = size_parts(size, ',');
     HistoryRow {
         id: SharedString::from(format!(
