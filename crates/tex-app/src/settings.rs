@@ -11,6 +11,7 @@ use tex_mask::{Builtin, GenSource};
 use toml::{Table, Value};
 
 use crate::shortcut::Shortcut;
+use crate::theme::DesignChoice;
 
 pub const DEFAULT_HOTKEY: &str = "alt+space";
 pub const DEFAULT_HISTORY_HOTKEY: &str = "alt+v";
@@ -37,6 +38,7 @@ pub struct Settings {
 pub struct General {
     pub language: Language,
     pub theme: Theme,
+    pub design: DesignChoice,
     pub hotkey: String,
     pub windows_key: bool,
     pub start_with_windows: bool,
@@ -156,6 +158,7 @@ impl Default for General {
         Self {
             language: Language::System,
             theme: Theme::Light,
+            design: DesignChoice::Classic,
             hotkey: DEFAULT_HOTKEY.into(),
             windows_key: true,
             start_with_windows: true,
@@ -302,6 +305,7 @@ impl Settings {
             general: General {
                 language: field(general, "language").unwrap_or(g.language),
                 theme: field(general, "theme").unwrap_or(g.theme),
+                design: field(general, "design").unwrap_or(g.design),
                 hotkey: field(general, "hotkey").unwrap_or(g.hotkey),
                 windows_key: field(general, "windows_key").unwrap_or(g.windows_key),
                 start_with_windows: field(general, "start_with_windows")
@@ -346,6 +350,17 @@ impl Settings {
         };
         settings.normalize();
         Some(settings)
+    }
+
+    /// The settings of a first start, when there is no file yet: the defaults with the new visual.
+    pub fn first_run_defaults() -> Settings {
+        Settings {
+            general: General {
+                design: DesignChoice::Glass,
+                ..General::default()
+            },
+            ..Settings::default()
+        }
     }
 
     pub fn to_toml(&self) -> String {
@@ -598,6 +613,15 @@ pub fn load(path: &Path) -> Settings {
     load_toml(path, Settings::from_toml)
 }
 
+/// Like [`load`], but a missing file is a first start and gets `Settings::first_run_defaults`.
+pub fn load_or_first_run(path: &Path) -> Settings {
+    if path.exists() {
+        load(path)
+    } else {
+        Settings::first_run_defaults()
+    }
+}
+
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     save_text(path, &settings.to_toml())
 }
@@ -605,6 +629,59 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_design_defaults_to_classic_and_reads_glass() {
+        assert_eq!(Settings::default().general.design, DesignChoice::Classic);
+        let absent = Settings::from_toml("[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(absent.general.design, DesignChoice::Classic);
+        let glass = Settings::from_toml("[general]\ndesign = \"glass\"\n").unwrap();
+        assert_eq!(glass.general.design, DesignChoice::Glass);
+    }
+
+    #[test]
+    fn an_invalid_design_falls_back_without_dropping_the_rest() {
+        let settings =
+            Settings::from_toml("[general]\ndesign = \"neon\"\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(settings.general.design, DesignChoice::Classic);
+        assert_eq!(settings.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn saving_another_setting_keeps_the_design() {
+        let mut settings = Settings::from_toml("[general]\ndesign = \"glass\"\n").unwrap();
+        settings.general.theme = Theme::Dark;
+        let text = settings.to_toml();
+        assert!(text.contains("design = \"glass\""));
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.general.design, DesignChoice::Glass);
+        assert_eq!(back.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn a_first_start_uses_glass_and_an_existing_file_keeps_its_design() {
+        let first = Settings::first_run_defaults();
+        assert_eq!(first.general.design, DesignChoice::Glass);
+        assert_eq!(
+            Settings {
+                general: General {
+                    design: DesignChoice::Classic,
+                    ..first.general.clone()
+                },
+                ..first.clone()
+            },
+            Settings::default()
+        );
+        let dir = std::env::temp_dir().join(format!("tex-first-run-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        assert_eq!(load_or_first_run(&path).general.design, DesignChoice::Glass);
+        save_text(&path, "[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(
+            load_or_first_run(&path).general.design,
+            DesignChoice::Classic
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn suggestions_are_on_by_default_and_can_be_turned_off() {

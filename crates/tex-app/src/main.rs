@@ -171,7 +171,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let path = settings_path();
     let upgrade = path.exists();
-    let settings = settings::load(&path);
+    let settings = settings::load_or_first_run(&path);
     if std::env::args().any(|arg| arg == "--autostart") && !settings.general.start_with_windows {
         return Ok(());
     }
