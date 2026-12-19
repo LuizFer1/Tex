@@ -48,6 +48,8 @@ pub struct AppState {
     pub mask_rows: Vec<crate::mask_cmd::Row>,
     pub mask_copy: Option<String>,
     pub mask_seed: Option<String>,
+    /// The work area the popup or the history last opened on, where the copy notice goes.
+    pub hud_area: Option<tex_platform::WorkArea>,
     pub mask_seed_text: Option<String>,
     pub gen_cache: Option<(crate::gen_cmd::Key, Vec<String>)>,
     hotkeys: GlobalHotKeyManager,
@@ -116,6 +118,7 @@ impl AppState {
             mask_rows: Vec::new(),
             mask_copy: None,
             mask_seed: None,
+            hud_area: None,
             mask_seed_text: None,
             gen_cache: None,
             hotkeys,

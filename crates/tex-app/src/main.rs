@@ -9,6 +9,7 @@ mod frame;
 mod gen_cmd;
 mod gen_settings;
 mod history;
+mod hud;
 mod icons;
 mod image_cache;
 mod mask_cmd;
@@ -201,9 +202,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
 
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .select()?;
+    hud::select_backend()?;
 
     let popup = Popup::new()?;
     let about = AboutWindow::new()?;
@@ -211,6 +210,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let history = HistoryWindow::new()?;
     let tray = TexTray::new()?;
     let onboarding = OnboardingWindow::new()?;
+    hud::create()?;
     about.set_version(env!("CARGO_PKG_VERSION").into());
     settings_window.set_version(env!("CARGO_PKG_VERSION").into());
     let windows = Windows {
@@ -636,6 +636,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
                 } else if popup.get_has_answer() {
                     let _ = write_text(&popup.get_answer().copy);
                     close_popup(&popup);
+                    hud::show(false);
                 }
             }
         }
@@ -1703,6 +1704,7 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_start_with_windows(general.start_with_windows);
     window.set_auto_update(general.auto_update);
     window.set_remote_images(general.remote_images);
+    window.set_copy_hud(general.copy_hud);
     window.set_popup_monitor(match general.popup_monitor {
         PopupMonitor::Cursor => 0,
         PopupMonitor::Primary => 1,
@@ -1825,6 +1827,7 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
     general.start_with_windows = window.get_start_with_windows();
     general.auto_update = window.get_auto_update();
     general.remote_images = window.get_remote_images();
+    general.copy_hud = window.get_copy_hud();
     general.popup_monitor = match window.get_popup_monitor() {
         1 => PopupMonitor::Primary,
         _ => PopupMonitor::Cursor,
@@ -2238,6 +2241,8 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         PopupMonitor::Cursor => work_area_under_cursor(),
         PopupMonitor::Primary => primary_work_area(),
     };
+    with_app(|app| app.hud_area = area);
+    hud::hide();
     if let Some(area) = area {
         let (x, y) = placement::popup_origin(&area, placement::POPUP_WIDTH);
         popup.window().set_position(PhysicalPosition::new(x, y));
@@ -3028,6 +3033,7 @@ fn copy_mask(popup: &Popup) {
     if let Some(text) = copy {
         let _ = write_text(&text);
         close_popup(popup);
+        hud::show(false);
     }
 }
 
@@ -4123,6 +4129,8 @@ fn show_history(windows: &Windows) {
         PopupMonitor::Cursor => work_area_under_cursor(),
         PopupMonitor::Primary => primary_work_area(),
     };
+    with_app(|app| app.hud_area = area);
+    hud::hide();
     if let Some(area) = area {
         let (x, y) = placement::popup_origin(&area, placement::HISTORY_WIDTH);
         window.window().set_position(PhysicalPosition::new(x, y));
@@ -4657,17 +4665,22 @@ fn pick(window: &HistoryWindow, index: i32, alternate: bool) {
 /// paste, the window that had the focus gets it back with Ctrl+V.
 fn finish_pick(window: &HistoryWindow, paste: bool) {
     let written = with_history(|history| match &history.content {
-        Some((id, Some(content))) if history.shown == Some(*id) => Some(write_content(content)),
+        Some((id, Some(content))) if history.shown == Some(*id) => Some((
+            write_content(content),
+            matches!(content, Content::Image { .. }),
+        )),
         _ => None,
     });
     match written {
-        Some(Ok(())) => {
+        Some((Ok(()), image)) => {
             hide_history(window);
             if paste {
                 paste_into(with_app(|app| app.paste_target));
+            } else {
+                hud::show(image);
             }
         }
-        Some(Err(_)) => window.set_action_error(2),
+        Some((Err(_), _)) => window.set_action_error(2),
         None => {}
     }
 }

@@ -30,11 +30,12 @@ use windows_sys::Win32::UI::Shell::{
     SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongW, IsIconic, IsWindow,
-    IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LockSetForegroundWindow, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX,
-    WS_SYSMENU,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongW, HWND_TOPMOST,
+    IsIconic, IsWindow, IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LockSetForegroundWindow,
+    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongW, SetWindowPos, WS_CAPTION,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX, WS_SYSMENU,
 };
 
 use crate::WorkArea;
@@ -89,23 +90,8 @@ pub fn shape_tabbed_window(
 ) {
     let tab_diameter = tab_radius * 2;
     let body_diameter = body_radius * 2;
+    remove_caption(window);
     unsafe {
-        let style = GetWindowLongW(window as HWND, GWL_STYLE) as u32;
-        let captionless = (style
-            & !(WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX))
-            | WS_POPUP;
-        if captionless != style {
-            SetWindowLongW(window as HWND, GWL_STYLE, captionless as i32);
-            SetWindowPos(
-                window as HWND,
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
         let shape = CreateRoundRectRgn(
             0,
             tab_height,
@@ -129,6 +115,62 @@ pub fn shape_tabbed_window(
         DeleteObject(tab);
         if SetWindowRgn(window as HWND, shape, 1) == 0 {
             DeleteObject(shape);
+        }
+    }
+}
+
+/// Clips a window to a pill: a rectangle whose corners have `radius`. Physical pixels. Like
+/// [`shape_tabbed_window`], call it after every show.
+pub fn shape_round_window(window: isize, width: i32, height: i32, radius: i32) {
+    remove_caption(window);
+    let diameter = radius * 2;
+    unsafe {
+        let shape = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        if SetWindowRgn(window as HWND, shape, 1) == 0 {
+            DeleteObject(shape);
+        }
+    }
+}
+
+/// Makes a shown window passive: it is never activated, stays out of the taskbar and Alt+Tab,
+/// sits above every other window and lets clicks through. The window must have been created
+/// inactive, since winit activates it otherwise.
+pub fn hud_style(window: isize) {
+    unsafe {
+        let hwnd = window as HWND;
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let passive =
+            style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT;
+        SetWindowLongW(hwnd, GWL_EXSTYLE, passive as i32);
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE,
+        );
+    }
+}
+
+fn remove_caption(window: isize) {
+    unsafe {
+        let style = GetWindowLongW(window as HWND, GWL_STYLE) as u32;
+        let captionless = (style
+            & !(WS_CAPTION | WS_SYSMENU | WS_SIZEBOX | WS_MAXIMIZEBOX | WS_MINIMIZEBOX))
+            | WS_POPUP;
+        if captionless != style {
+            SetWindowLongW(window as HWND, GWL_STYLE, captionless as i32);
+            SetWindowPos(
+                window as HWND,
+                ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
     }
 }

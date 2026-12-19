@@ -2,6 +2,7 @@ use tex_platform::WorkArea;
 
 pub const POPUP_WIDTH: f32 = 700.0;
 pub const HISTORY_WIDTH: f32 = 900.0;
+pub const HUD_GAP: f32 = 64.0;
 pub const ONBOARDING_WIDTH: f32 = 640.0;
 pub const ONBOARDING_HEIGHT: f32 = 480.0;
 
@@ -24,6 +25,14 @@ pub fn centered_origin(area: &WorkArea, logical_width: f32, logical_height: f32)
     let height = physical(logical_height, area.scale).max(0) as u32;
     let x = area.x + (area.width.saturating_sub(width) / 2) as i32;
     let y = area.y + (area.height.saturating_sub(height) / 2) as i32;
+    (x, y)
+}
+
+/// Top-left corner in physical pixels of the copy notice: centered horizontally, `HUD_GAP`
+/// above the bottom edge of the work area.
+pub fn hud_origin(area: &WorkArea, width: i32, height: i32) -> (i32, i32) {
+    let x = area.x + (area.width as i32 - width) / 2;
+    let y = area.y + area.height as i32 - height - physical(HUD_GAP, area.scale);
     (x, y)
 }
 
@@ -82,6 +91,18 @@ mod tests {
         assert_eq!(
             centered_origin(&area(-1920, 0, 3840, 2080, 2.0), 640.0, 480.0),
             (-640, 560)
+        );
+    }
+
+    #[test]
+    fn the_notice_sits_at_the_bottom_center_above_the_edge() {
+        assert_eq!(
+            hud_origin(&area(0, 0, 1920, 1040, 1.0), 200, 36),
+            (860, 940)
+        );
+        assert_eq!(
+            hud_origin(&area(-1920, 100, 1920, 1000, 1.5), 300, 54),
+            (-1110, 950)
         );
     }
 

@@ -1316,3 +1316,12 @@ msgstr "Dimensões"
 
 msgid "{0} · {1} words"
 msgstr "{0} · {1} palavras"
+
+msgid "Confirm copies with an on-screen notice"
+msgstr "Confirmar cópias com um aviso na tela"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Image copied"
+msgstr "Imagem copiada"

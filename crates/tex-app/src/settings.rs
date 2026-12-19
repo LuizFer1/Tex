@@ -45,6 +45,7 @@ pub struct General {
     pub popup_monitor: PopupMonitor,
     pub auto_update: bool,
     pub remote_images: bool,
+    pub copy_hud: bool,
     pub onboarding_done: bool,
 }
 
@@ -167,6 +168,7 @@ impl Default for General {
             popup_monitor: PopupMonitor::Cursor,
             auto_update: true,
             remote_images: false,
+            copy_hud: true,
             onboarding_done: false,
         }
     }
@@ -317,6 +319,7 @@ impl Settings {
                 popup_monitor: field(general, "popup_monitor").unwrap_or(g.popup_monitor),
                 auto_update: field(general, "auto_update").unwrap_or(g.auto_update),
                 remote_images: field(general, "remote_images").unwrap_or(g.remote_images),
+                copy_hud: field(general, "copy_hud").unwrap_or(g.copy_hud),
                 onboarding_done: field(general, "onboarding_done").unwrap_or(g.onboarding_done),
             },
             search: Search {
@@ -826,6 +829,17 @@ calculator = false
         assert!(settings.general.onboarding_done);
         assert!(!settings.general.auto_update);
         assert!(settings.to_toml().contains("onboarding_done = true"));
+    }
+
+    #[test]
+    fn copy_hud_defaults_on_and_bad_values_fall_back() {
+        assert!(Settings::default().general.copy_hud);
+        assert!(Settings::from_toml("[general]\n").unwrap().general.copy_hud);
+        let off = Settings::from_toml("[general]\ncopy_hud = false\n").unwrap();
+        assert!(!off.general.copy_hud);
+        assert!(off.to_toml().contains("copy_hud = false"));
+        let bad = Settings::from_toml("[general]\ncopy_hud = 3\n").unwrap();
+        assert!(bad.general.copy_hud);
     }
 
     #[test]

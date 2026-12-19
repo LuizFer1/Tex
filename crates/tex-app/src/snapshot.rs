@@ -24,7 +24,7 @@ use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings
 use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
-    Artwork, HistoryRow, HistoryWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
+    Artwork, HistoryRow, HistoryWindow, HudWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
     SettingsWindow, Tokens, actions, app, gen_cmd, mask_cmd,
 };
 
@@ -110,7 +110,7 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 15] = [
+    let screens: [(&str, Screen); 16] = [
         ("popup-busca", search_screen),
         ("popup-vazio", empty_screen),
         ("popup-acoes", actions_screen),
@@ -124,6 +124,7 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
         ("historico", history_screen),
         ("historico-acoes", history_actions_screen),
         ("historico-imagens", history_images_screen),
+        ("hud", hud_screen),
         ("config-geral", settings_screen),
         ("kit-acoes", kit_screen),
     ];
@@ -839,6 +840,18 @@ fn thumbnail_of(width: u32, height: u32, seed: u8) -> Image {
         height,
         pixels,
     })
+}
+
+fn hud_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let hud = HudWindow::new()?;
+    app::apply_language(Language::PtBr);
+    crate::apply_design(
+        &hud.global::<Tokens>(),
+        &hud.global::<Artwork>(),
+        design,
+        dark,
+    );
+    render(&hud, || (hud.get_pill_width(), 36.0), None)
 }
 
 fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {

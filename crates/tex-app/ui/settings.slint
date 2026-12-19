@@ -48,6 +48,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> start-with-windows;
     in-out property <bool> auto-update;
     in-out property <bool> remote-images;
+    in-out property <bool> copy-hud;
     // 0 idle, 1 checking, 2 up to date, 3 downloading, 4 ready, 5 failed, 6 installing
     in property <int> update-state;
     in property <string> update-version;
@@ -718,6 +719,16 @@ export component SettingsWindow inherits Window {
                                         Toggle {
                                             label: @tr("Start with Windows");
                                             checked <=> root.start-with-windows;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Confirm copies with an on-screen notice");
+                                        Toggle {
+                                            label: @tr("Confirm copies with an on-screen notice");
+                                            checked <=> root.copy-hud;
                                             toggled => {
                                                 root.edited();
                                             }
