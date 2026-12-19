@@ -27,6 +27,8 @@ mod shortcut;
 mod snapshot;
 mod store;
 mod store_client;
+#[allow(dead_code)]
+mod sys_cmd;
 mod theme;
 mod tools;
 mod update;

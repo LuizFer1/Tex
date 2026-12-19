@@ -39,6 +39,10 @@ mod store;
 #[cfg(windows)]
 pub use store::{STORE_PREFIX, StoreApp, store_apps};
 #[cfg(windows)]
+mod system;
+#[cfg(windows)]
+pub use system::{BinInfo, SystemAction, hibernate_allowed, recycle_bin, run_system};
+#[cfg(windows)]
 mod window;
 #[cfg(windows)]
 pub use window::{
