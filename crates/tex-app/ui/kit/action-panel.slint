@@ -22,6 +22,14 @@ export component ActionPanel inherits Rectangle {
 
     property <length> radius: Tokens.radius-card + 3px;
     property <length> card-width: 340px;
+    // True until `init` has read the two values below once, so they can then animate to rest.
+    property <bool> entering: true;
+    property <float> veil-alpha: root.entering ? 0 : 1;
+    property <length> rise: root.entering ? 8px : 0px;
+    animate veil-alpha, rise {
+        duration: root.entering ? 0ms : Tokens.motion;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
 
     function move(step: int) {
         if root.rows.length > 0 {
@@ -31,9 +39,13 @@ export component ActionPanel inherits Rectangle {
 
     init => {
         scope.focus();
+        if root.veil-alpha >= 0 && root.rise >= 0px {
+            root.entering = false;
+        }
     }
 
     Rectangle {
+        opacity: root.veil-alpha;
         background: Tokens.ink.transparentize(0.94);
         TouchArea {
             clicked => {
@@ -53,7 +65,7 @@ export component ActionPanel inherits Rectangle {
 
     card := Rectangle {
         x: root.width - self.width - 10px;
-        y: root.height - self.height - 6px;
+        y: root.height - self.height - 6px + root.rise;
         width: min(root.card-width, root.width - 20px);
         height: content.preferred-height;
         border-radius: root.radius;

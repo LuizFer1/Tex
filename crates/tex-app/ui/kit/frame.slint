@@ -110,9 +110,22 @@ export component Footer inherits Rectangle {
     in property <length> padding-x: 20px;
 
     property <string> toast;
+    // True while a new toast is placed at its starting point: `show-toast` reads the two values
+    // below once so they have a hidden state to animate from.
+    property <bool> fresh;
+    property <float> toast-alpha: root.fresh ? 0 : 1;
+    property <length> toast-shift: root.fresh ? -6px : 0px;
+    animate toast-alpha, toast-shift {
+        duration: root.fresh ? 0ms : Tokens.motion;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
 
     public function show-toast(text: string) {
+        root.fresh = true;
         root.toast = text;
+        if root.toast-alpha >= 0 && root.toast-shift <= 0px {
+            root.fresh = false;
+        }
         timer.running = true;
         timer.restart();
     }
@@ -139,14 +152,23 @@ export component Footer inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Text {
-            text: root.toast != "" ? root.toast : root.status;
-            font-family: Tokens.mono-font;
-            font-size: Tokens.size-kicker;
-            color: root.toast != "" ? Tokens.action-strong : root.status-color;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-            overflow: elide;
+        Rectangle {
+            horizontal-stretch: 0;
+            min-width: 0px;
+            preferred-width: status-text.preferred-width;
+            status-text := Text {
+                x: root.toast-shift;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.toast-alpha;
+                text: root.toast != "" ? root.toast : root.status;
+                font-family: Tokens.mono-font;
+                font-size: Tokens.size-kicker;
+                color: root.toast != "" ? Tokens.action-strong : root.status-color;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
         }
     }
 

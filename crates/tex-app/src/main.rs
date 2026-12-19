@@ -2316,9 +2316,12 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         app.window_target = target.map(|info| (previous, info));
         app.hibernate = hibernate_allowed();
     });
+    popup.set_entering(true);
     if popup.show().is_err() {
         return;
     }
+    let _ = popup.get_enter_alpha();
+    popup.set_entering(false);
     popup
         .window()
         .with_winit_window(|window| window.set_skip_taskbar(true));
@@ -4185,9 +4188,12 @@ fn show_history(windows: &Windows) {
         let (x, y) = placement::popup_origin(&area, placement::HISTORY_WIDTH);
         window.window().set_position(PhysicalPosition::new(x, y));
     }
+    window.set_entering(true);
     if window.show().is_err() {
         return;
     }
+    let _ = window.get_enter_alpha();
+    window.set_entering(false);
     window.window().with_winit_window(|window| {
         window.set_skip_taskbar(true);
         window.focus_window();

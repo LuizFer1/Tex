@@ -17,8 +17,22 @@ export component ActionBar inherits Rectangle {
     in-out property <string> toast;
     callback actions-clicked();
 
+    // True while a new toast is placed at its starting point: `show-toast` reads the two values
+    // below once so they have a hidden state to animate from.
+    property <bool> fresh;
+    property <float> toast-alpha: root.fresh ? 0 : 1;
+    property <length> toast-shift: root.fresh ? -6px : 0px;
+    animate toast-alpha, toast-shift {
+        duration: root.fresh ? 0ms : Tokens.motion;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+
     public function show-toast(text: string) {
+        root.fresh = true;
         root.toast = text;
+        if root.toast-alpha >= 0 && root.toast-shift <= 0px {
+            root.fresh = false;
+        }
         timer.restart();
     }
 
@@ -67,14 +81,20 @@ export component ActionBar inherits Rectangle {
             color: Tokens.muted;
             vertical-alignment: center;
         }
-        Text {
-            text: root.shown-status;
+        Rectangle {
             horizontal-stretch: 1;
-            font-size: Tokens.size-body;
-            font-weight: 600;
-            color: root.status-color;
-            vertical-alignment: center;
-            overflow: elide;
+            Text {
+                x: root.toast-shift;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.toast-alpha;
+                text: root.shown-status;
+                font-size: Tokens.size-body;
+                font-weight: 600;
+                color: root.status-color;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
         if !root.panel-open: Text {
             text: root.primary-label;
@@ -120,6 +140,10 @@ export component ActionBar inherits Rectangle {
                 height: 30px;
                 border-radius: 8px;
                 background: touch.has-hover ? Tokens.row-hover : transparent;
+                animate background {
+                    duration: Tokens.motion-fast;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 accessible-role: button;
                 accessible-label: @tr("Actions");
                 accessible-action-default => {

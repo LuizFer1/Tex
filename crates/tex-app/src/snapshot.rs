@@ -423,6 +423,13 @@ fn search_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
 }
 
 fn actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = actions_popup(design, dark)?;
+    slint::platform::update_timers_and_animations();
+    popup.set_panel_open(true);
+    popup_frame(&popup, design)
+}
+
+fn actions_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = search_popup(design, dark)?;
     let row = popup
         .get_rows()
@@ -438,12 +445,14 @@ fn actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> 
     let visible: Vec<usize> = (0..entries.len()).collect();
     popup.set_panel_rows(crate::panel_rows(&popup, &entries, &visible, false));
     popup.set_panel_title(row.title);
-    slint::platform::update_timers_and_animations();
-    popup.set_panel_open(true);
-    popup_frame(&popup, design)
+    Ok(popup)
 }
 
 fn home_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&home_popup(design, dark)?, design)
+}
+
+fn home_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
     let start_menu = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
@@ -480,7 +489,7 @@ fn home_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     ));
     popup.set_selected(item_paths(&rows)[0] as i32);
     footer_status(&popup);
-    popup_frame(&popup, design)
+    Ok(popup)
 }
 
 fn window_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
@@ -528,6 +537,10 @@ fn armed_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
 }
 
 fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&mask_popup(design, dark)?, design)
+}
+
+fn mask_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
     let settings = Settings::default();
@@ -556,7 +569,7 @@ fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     });
     crate::draw_panel(&popup, card, Some(lines), &[], &rows, copy);
     footer_status(&popup);
-    popup_frame(&popup, design)
+    Ok(popup)
 }
 
 /// Draws the same numbers every time, so the generator screens do not change between runs.
@@ -889,6 +902,9 @@ fn kit_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     themed!(preview, design, dark);
     render(&preview, || (700.0, 594.0), None)
 }
+
+#[cfg(test)]
+mod motion_tests;
 
 #[cfg(test)]
 mod tests {

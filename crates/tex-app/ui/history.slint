@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, Button, ButtonKind, Kicker, SelectionRing } from "kit/kit.slint";
+import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, Button, ButtonKind, Kicker, SelectionRing, SelectionSlide } from "kit/kit.slint";
 
 export struct HistoryRow {
     id: string,
@@ -193,6 +193,14 @@ export component HistoryWindow inherits Window {
     callback panel-filter-edited(string);
     callback panel-run(int);
 
+    // Set before the window is shown and cleared after a first read of `enter-alpha`, which makes
+    // the list and the footer fade in.
+    in-out property <bool> entering;
+    out property <float> enter-alpha: root.entering ? 0 : 1;
+    animate enter-alpha {
+        duration: root.entering ? 0ms : Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
     // The Ctrl+K panel: its rows are built by Rust for the selected entry.
     in property <[PanelRow]> panel-rows;
     in-out property <bool> panel-open: false;
@@ -214,10 +222,18 @@ export component HistoryWindow inherits Window {
         }
     }
     changed selected => {
+        if root.previous-selected < 0 || root.selected < 0 {
+            root.keyboard = false;
+        }
+        root.previous-selected = root.selected;
         root.close-panel();
         root.reveal();
     }
 
+    // The selection slides while the keyboard moves it; any other change lands at once.
+    property <bool> keyboard;
+    property <int> previous-selected: -1;
+    property <length> selection-top;
     property <length> row-height: 44px;
     property <length> day-height: 30px;
     property <int> grid-columns: 3;
@@ -291,14 +307,16 @@ export component HistoryWindow inherits Window {
     }
 
     function reveal() {
+        let before = list.content-y;
         if root.selected <= 0 {
             list.content-y = 0;
-            return;
-        }
-        if root.current-top < 0 {
+        } else if root.current-top < 0 {
             list.content-y -= root.current-top;
         } else if root.current-top + root.current-height > list.height {
             list.content-y -= root.current-top + root.current-height - list.height;
+        }
+        if list.content-y != before {
+            root.keyboard = false;
         }
     }
 
@@ -402,6 +420,7 @@ export component HistoryWindow inherits Window {
                 if root.grid {
                     root.step-grid(0, 1, root.grid-columns);
                 } else {
+                    root.keyboard = true;
                     root.step(1);
                 }
                 return accept;
@@ -410,6 +429,7 @@ export component HistoryWindow inherits Window {
                 if root.grid {
                     root.step-grid(0, -1, root.grid-columns);
                 } else {
+                    root.keyboard = true;
                     root.step(-1);
                 }
                 return accept;
@@ -564,6 +584,7 @@ export component HistoryWindow inherits Window {
 
             Rectangle {
                 vertical-stretch: 1;
+                opacity: root.enter-alpha;
 
                 Rectangle {
                     visible: !root.empty;
@@ -583,6 +604,15 @@ export component HistoryWindow inherits Window {
                                     }
                                 }
 
+                                SelectionSlide {
+                                    x: 8px;
+                                    width: list.width - 16px;
+                                    height: root.row-height - 4px;
+                                    top: root.selection-top;
+                                    slide: root.keyboard;
+                                    shown: root.has-selection && !root.grid;
+                                }
+
                                 cards := VerticalLayout {
                                     width: list.width;
                                     padding-top: 4px;
@@ -590,6 +620,24 @@ export component HistoryWindow inherits Window {
                                     for row[index] in root.list-rows: Rectangle {
                                         property <bool> day-start: index == 0 || !HistoryText.same-day(root.rows[index - 1], row);
                                         property <bool> is-selected: index == root.selected;
+                                        property <length> card-top: self.y + (self.day-start ? root.day-height : 0px) + 2px;
+
+                                        changed is-selected => {
+                                            if self.is-selected {
+                                                root.selection-top = self.card-top;
+                                            }
+                                        }
+                                        changed card-top => {
+                                            if self.is-selected {
+                                                root.selection-top = self.card-top;
+                                            }
+                                        }
+                                        init => {
+                                            root.keyboard = false;
+                                            if self.is-selected {
+                                                root.selection-top = self.card-top;
+                                            }
+                                        }
 
                                         VerticalLayout {
                                             if day-start: HorizontalLayout {
@@ -613,17 +661,17 @@ export component HistoryWindow inherits Window {
                                                     width: parent.width - 16px;
                                                     height: parent.height - 4px;
                                                     border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-                                                    background: is-selected ? Tokens.selection : touch.has-hover ? Tokens.row-hover : transparent;
-
-                                                    if is-selected: SelectionRing {}
+                                                    background: !is-selected && touch.has-hover ? Tokens.row-hover : transparent;
 
                                                     touch := TouchArea {
                                                         clicked => {
                                                             if !is-selected {
+                                                                root.keyboard = false;
                                                                 root.select(index);
                                                             }
                                                         }
                                                         double-clicked => {
+                                                            root.keyboard = false;
                                                             root.select(index);
                                                             if !row.unreadable {
                                                                 root.pick(index, false);
@@ -670,6 +718,10 @@ export component HistoryWindow inherits Window {
                                                             font-weight: Tokens.weight-result;
                                                             font-italic: row.unreadable;
                                                             color: is-selected ? Tokens.selected-ink : Tokens.ink;
+                                                            animate color {
+                                                                duration: root.keyboard ? Tokens.motion-fast : 0ms;
+                                                                easing: cubic-bezier(0.2, 0, 0, 1);
+                                                            }
                                                             vertical-alignment: center;
                                                             overflow: elide;
                                                         }
@@ -687,6 +739,10 @@ export component HistoryWindow inherits Window {
                                                             font-family: Tokens.mono-font;
                                                             font-size: Tokens.size-meta;
                                                             color: is-selected ? Tokens.selected-muted : Tokens.muted;
+                                                            animate color {
+                                                                duration: root.keyboard ? Tokens.motion-fast : 0ms;
+                                                                easing: cubic-bezier(0.2, 0, 0, 1);
+                                                            }
                                                             horizontal-alignment: right;
                                                             vertical-alignment: center;
                                                         }
@@ -977,6 +1033,7 @@ export component HistoryWindow inherits Window {
             }
 
             bar := ActionBar {
+                opacity: root.enter-alpha;
                 context: root.context-text;
                 status: root.action-error == 1 ? @tr("Too large to save") : root.action-error == 2 ? @tr("Could not write to the clipboard") : root.paused ? @tr("new copies are not saved") : @tr("saving new copies");
                 status-kind: root.action-error != 0 ? 3 : root.paused ? 1 : 0;

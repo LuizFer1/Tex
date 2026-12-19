@@ -1,6 +1,6 @@
 import { Tokens } from "theme.slint";
 import { HistoryText } from "history.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing } from "kit/kit.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing, SelectionSlide } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -267,6 +267,7 @@ component GlassGroupHeader inherits HorizontalLayout {
 component MaskItem inherits Rectangle {
     in property <MaskRow> item;
     in property <bool> selected;
+    in property <bool> slide;
     callback clicked();
     callback double-clicked();
     callback hovered();
@@ -309,8 +310,6 @@ component MaskItem inherits Rectangle {
         x: 8px;
         width: parent.width - 16px;
         border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-        background: root.selected ? Tokens.selection : transparent;
-        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
@@ -330,6 +329,10 @@ component MaskItem inherits Rectangle {
                     height: 17px;
                     source: root.item.kind == 6 ? Icons.reset : root.item.kind == 5 ? Icons.arrows-clockwise : root.item.kind == 3 ? Icons.clipboard-text : Icons.copy-duotone;
                     tint: root.selected && !Tokens.glass ? Tokens.selected-ink : Tokens.type-app;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
             }
             Text {
@@ -338,6 +341,10 @@ component MaskItem inherits Rectangle {
                 font-size: Tokens.size-result;
                 font-weight: Tokens.weight-result;
                 color: root.selected ? Tokens.selected-ink : Tokens.ink;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -347,6 +354,10 @@ component MaskItem inherits Rectangle {
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-meta;
                 color: root.selected ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
@@ -464,6 +475,7 @@ component HomeBanner inherits Rectangle {
 component ResultItem inherits Rectangle {
     in property <ResultRow> item;
     in property <bool> selected;
+    in property <bool> slide;
     callback clicked();
     callback double-clicked();
     callback hovered();
@@ -533,10 +545,9 @@ component ResultItem inherits Rectangle {
         x: 8px;
         width: parent.width - 16px;
         border-radius: Tokens.glass ? Tokens.radius-card : 4px;
-        background: root.armed ? Tokens.danger-bg : root.selected ? Tokens.selection : transparent;
+        background: root.armed ? Tokens.danger-bg : transparent;
         border-width: root.armed ? Tokens.border-control : 0px;
         border-color: Tokens.danger;
-        if root.selected && !root.armed: SelectionRing {}
 
         property <length> icon-size: Tokens.glass ? 26px : 20px;
         property <length> text-x: 12px + self.icon-size + 12px;
@@ -571,6 +582,10 @@ component ResultItem inherits Rectangle {
                     border-radius: 2px;
                     border-width: 1px;
                     border-color: root.selected && !Tokens.glass ? Tokens.selected-muted : Tokens.muted;
+                    animate border-color {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
                 Rectangle {
                     x: 2.5px + root.item.fx * 11px;
@@ -579,6 +594,10 @@ component ResultItem inherits Rectangle {
                     height: root.item.fh * 9px;
                     border-radius: 1px;
                     background: Tokens.glass ? Tokens.type-app : root.selected ? Tokens.selected-ink : Tokens.action;
+                    animate background {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
             }
             if root.item.sys-cmd >= 0: Icon {
@@ -586,12 +605,20 @@ component ResultItem inherits Rectangle {
                 height: 15px;
                 source: Icons.sys-kind(root.item.sys-cmd);
                 tint: root.armed ? Tokens.danger : root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
+                animate tint {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
             }
             if !root.item.has-icon && root.item.window-cmd < 0 && root.item.sys-cmd < 0: Icon {
                 width: 17px;
                 height: 17px;
                 source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
                 tint: root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
+                animate tint {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
             }
         }
         title-text := Text {
@@ -602,6 +629,10 @@ component ResultItem inherits Rectangle {
             font-size: Tokens.size-result;
             font-weight: root.armed ? 700 : Tokens.weight-result;
             color: root.armed ? Tokens.danger-hover : root.selected ? Tokens.selected-ink : Tokens.ink;
+            animate color {
+                duration: root.slide ? Tokens.motion-fast : 0ms;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
             vertical-alignment: center;
             overflow: elide;
         }
@@ -613,6 +644,10 @@ component ResultItem inherits Rectangle {
             font-family: Tokens.mono-font;
             font-size: Tokens.size-meta;
             color: root.selected ? Tokens.selected-muted : Tokens.muted;
+            animate color {
+                duration: root.slide ? Tokens.motion-fast : 0ms;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
             vertical-alignment: center;
             overflow: elide;
         }
@@ -626,6 +661,10 @@ component ResultItem inherits Rectangle {
                 font-size: Tokens.size-meta;
                 font-weight: 600;
                 color: root.selected && !root.armed ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 vertical-alignment: center;
             }
             if root.item.tag != 0: Rectangle {
@@ -650,6 +689,10 @@ component ResultItem inherits Rectangle {
                 text: root.age-text;
                 font-size: Tokens.size-meta;
                 color: root.selected ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 vertical-alignment: center;
             }
             if root.item.window-cmd < 0 && root.item.sys-cmd < 0: Rectangle {
@@ -658,6 +701,10 @@ component ResultItem inherits Rectangle {
                     width: 14px;
                     source: Icons.star;
                     tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.selected-muted : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
                 TouchArea {
                     clicked => {
@@ -676,6 +723,10 @@ component ResultItem inherits Rectangle {
                     width: 14px;
                     source: Icons.close;
                     tint: root.selected ? Tokens.selected-muted : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
                 TouchArea {
                     clicked => {
@@ -694,6 +745,10 @@ component ResultItem inherits Rectangle {
                     width: 14px;
                     source: Icons.enter;
                     tint: root.armed ? Tokens.danger : root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                 }
             }
         }
@@ -761,6 +816,14 @@ export component Popup inherits Window {
     out property <length> tab-width: frame.tab-width;
     out property <length> tab-height: frame.tab-height;
     out property <length> content-height: frame.preferred-height;
+    // Set before the window is shown and cleared after a first read of `enter-alpha`, which makes
+    // the list and the footer fade in.
+    in-out property <bool> entering;
+    out property <float> enter-alpha: root.entering ? 0 : 1;
+    animate enter-alpha {
+        duration: root.entering ? 0ms : Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
     // The Ctrl+K panel: the rows are built by Rust for the selected row.
     in property <[PanelRow]> panel-rows;
     in property <string> panel-title;
@@ -794,6 +857,12 @@ export component Popup inherits Window {
     callback panel-run(int);
 
     property <length> row-height: 36px;
+    // The selection slides while the keyboard moves it; any other change lands at once.
+    property <bool> keyboard;
+    property <int> previous-selected: -1;
+    property <length> selection-top;
+    property <bool> armed-row: root.has-selected && root.armed-cmd >= 0 && root.rows[root.selected].sys-cmd == root.armed-cmd;
+    property <bool> mask-selected: root.selected >= 0 && root.selected < root.mask-rows.length && !root.mask-rows[root.selected].header;
     property <string> status-text: root.service-unavailable ? @tr("search service stopped") : root.status-indexing != "" ? @tr("indexing {0}", root.status-indexing) : root.status-failed != "" ? @tr("unavailable: {0}", root.status-failed) : root.status-ready-letters != "" ? @tr("{0} · {1} items", root.status-ready-letters, root.status-ready-total) : "";
 
     public function reset() {
@@ -838,6 +907,10 @@ export component Popup inherits Window {
     }
 
     changed selected => {
+        if root.previous-selected < 0 || root.selected < 0 {
+            root.keyboard = false;
+        }
+        root.previous-selected = root.selected;
         root.close-panel();
     }
 
@@ -894,10 +967,12 @@ export component Popup inherits Window {
                 return accept;
             }
             if event.text == Key.DownArrow {
+                root.keyboard = true;
                 root.step(1);
                 return accept;
             }
             if event.text == Key.UpArrow {
+                root.keyboard = true;
                 root.step(-1);
                 return accept;
             }
@@ -1034,6 +1109,7 @@ export component Popup inherits Window {
 
             if root.expanded: Rectangle {
                 height: 372px;
+                opacity: root.enter-alpha;
 
                 if root.has-answer: AnswerCard {
                     y: 0px;
@@ -1102,6 +1178,7 @@ export component Popup inherits Window {
                         }
 
                         changed current => {
+                            let before = self.content-y;
                             if self.current <= 1 {
                                 self.content-y = 0;
                             } else if self.current-top < 0 {
@@ -1109,6 +1186,18 @@ export component Popup inherits Window {
                             } else if self.current-top + root.row-height > self.height {
                                 self.content-y -= self.current-top + root.row-height - self.height;
                             }
+                            if self.content-y != before {
+                                root.keyboard = false;
+                            }
+                        }
+
+                        SelectionSlide {
+                            x: 8px;
+                            width: list.width - 16px;
+                            height: root.row-height;
+                            top: root.selection-top;
+                            slide: root.keyboard;
+                            shown: (root.has-selected && !root.armed-row) || root.mask-selected;
                         }
 
                         rows-layout := VerticalLayout {
@@ -1120,8 +1209,26 @@ export component Popup inherits Window {
                                 item: row;
                                 window-title: root.window-title;
                                 selected: index == root.selected;
+                                slide: root.keyboard;
                                 armed: index == root.selected && root.armed-cmd >= 0 && row.sys-cmd == root.armed-cmd;
+                                changed selected => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                changed y => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                init => {
+                                    root.keyboard = false;
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
                                 clicked => {
+                                    root.keyboard = false;
                                     root.select(index);
                                 }
                                 double-clicked => {
@@ -1129,6 +1236,7 @@ export component Popup inherits Window {
                                 }
                                 hovered => {
                                     if index != root.selected {
+                                        root.keyboard = false;
                                         root.select(index);
                                     }
                                 }
@@ -1143,7 +1251,25 @@ export component Popup inherits Window {
                                 height: root.row-height;
                                 item: row;
                                 selected: index == root.selected;
+                                slide: root.keyboard;
+                                changed selected => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                changed y => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                init => {
+                                    root.keyboard = false;
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
                                 clicked => {
+                                    root.keyboard = false;
                                     root.select(index);
                                 }
                                 double-clicked => {
@@ -1151,6 +1277,7 @@ export component Popup inherits Window {
                                 }
                                 hovered => {
                                     if index != root.selected && row.kind != 3 {
+                                        root.keyboard = false;
                                         root.select(index);
                                     }
                                 }
@@ -1200,6 +1327,7 @@ export component Popup inherits Window {
             }
 
             bar := ActionBar {
+                opacity: root.enter-alpha;
                 context: root.context-text;
                 status: root.status-text;
                 status-kind: root.service-unavailable || root.status-failed != "" ? 1 : 0;
