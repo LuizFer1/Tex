@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, Button, ButtonKind, Kicker } from "kit/kit.slint";
+import { Icon, Icons, TextField, TextArea, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, Button, ButtonKind, Kicker, SelectionRing } from "kit/kit.slint";
 
 export struct HistoryRow {
     id: string,
@@ -94,12 +94,12 @@ export global HistoryText {
 
     public pure function day-label(row: HistoryRow, current-year: int) -> string {
         if row.day == 0 {
-            return @tr("Today").to-uppercase();
+            return @tr("Today");
         }
         if row.day == 1 {
-            return @tr("Yesterday").to-uppercase();
+            return @tr("Yesterday");
         }
-        return (row.date-day + " " + self.month(row.date-month) + (row.date-year != current-year ? " " + row.date-year : "")).to-uppercase();
+        return (row.date-day + " " + self.month(row.date-month) + (row.date-year != current-year ? " " + row.date-year : ""));
     }
 }
 
@@ -372,6 +372,7 @@ export component HistoryWindow inherits Window {
                     height: 28px;
                     mono: true;
                     font-size: Tokens.size-history-input;
+                    font-weight: Tokens.weight-search;
                     placeholder: @tr("search history");
                     text <=> root.query;
                     edited(text) => {
@@ -484,7 +485,11 @@ export component HistoryWindow inherits Window {
                                     height: root.day-height;
                                     padding-left: 20px;
                                     Kicker {
-                                        text: HistoryText.day-label(row, root.current-year);
+                                        text: Tokens.glass ? HistoryText.day-label(row, root.current-year) : HistoryText.day-label(row, root.current-year).to-uppercase();
+                                        font-family: Tokens.glass ? Tokens.ui-font : Tokens.mono-font;
+                                        font-size: Tokens.glass ? Tokens.size-label - 2px : Tokens.size-kicker;
+                                        font-weight: Tokens.glass ? 800 : 500;
+                                        letter-spacing: Tokens.glass ? 0px : Tokens.size-kicker * 0.08;
                                         vertical-alignment: bottom;
                                     }
                                 }
@@ -495,9 +500,11 @@ export component HistoryWindow inherits Window {
                                     padding-bottom: 2px;
                                     card := Rectangle {
                                         border-radius: Tokens.radius-card;
-                                        background: is-selected ? Tokens.paper-2 : touch.has-hover ? Tokens.row-hover : transparent;
-                                        border-width: is-selected ? Tokens.border-strong : 0px;
+                                        background: is-selected ? (Tokens.glass ? Tokens.selection : Tokens.paper-2) : touch.has-hover ? Tokens.row-hover : transparent;
+                                        border-width: is-selected && !Tokens.glass ? Tokens.border-strong : 0px;
                                         border-color: Tokens.action;
+
+                                        if is-selected: SelectionRing {}
 
                                         touch := TouchArea {
                                             clicked => {
@@ -557,6 +564,7 @@ export component HistoryWindow inherits Window {
                                                     horizontal-stretch: 1;
                                                     text: HistoryText.title(row);
                                                     font-size: Tokens.size-label;
+                                                    font-weight: Tokens.weight-result;
                                                     font-italic: row.unreadable;
                                                     color: Tokens.ink;
                                                     vertical-alignment: center;

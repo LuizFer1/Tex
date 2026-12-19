@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState } from "kit/kit.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, SelectionRing } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -62,7 +62,8 @@ component AnswerCard inherits Rectangle {
         width: parent.width - 16px;
         height: parent.height - 12px;
         border-radius: Tokens.radius-card;
-        background: root.selected ? Tokens.action : Tokens.paper-2;
+        background: root.selected ? Tokens.selection : Tokens.paper-2;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -72,7 +73,7 @@ component AnswerCard inherits Rectangle {
                 text: root.answer.expression;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -80,7 +81,7 @@ component AnswerCard inherits Rectangle {
                 text: "→";
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -91,7 +92,7 @@ component AnswerCard inherits Rectangle {
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-search;
                     font-weight: 500;
-                    color: root.selected ? Tokens.on-action : Tokens.ink;
+                    color: root.selected ? Tokens.selected-ink : Tokens.ink;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -99,7 +100,7 @@ component AnswerCard inherits Rectangle {
                     text: root.caption;
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-meta;
-                    color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                    color: root.selected ? Tokens.selected-muted : Tokens.muted;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -136,7 +137,8 @@ component MaskCardView inherits Rectangle {
         width: parent.width - 16px;
         height: parent.height - 12px;
         border-radius: Tokens.radius-card;
-        background: root.selected ? Tokens.action : Tokens.paper-2;
+        background: root.selected ? Tokens.selection : Tokens.paper-2;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -146,7 +148,7 @@ component MaskCardView inherits Rectangle {
                 text: root.card.input;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -154,7 +156,7 @@ component MaskCardView inherits Rectangle {
                 text: "→";
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -165,7 +167,7 @@ component MaskCardView inherits Rectangle {
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-search;
                     font-weight: 500;
-                    color: root.selected ? Tokens.on-action : Tokens.ink;
+                    color: root.selected ? Tokens.selected-ink : Tokens.ink;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -173,7 +175,7 @@ component MaskCardView inherits Rectangle {
                     text: root.caption;
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-meta;
-                    color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                    color: root.selected ? Tokens.selected-muted : Tokens.muted;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -196,6 +198,33 @@ component MaskCardView inherits Rectangle {
     }
 }
 
+component GlassGroupHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> count;
+
+    padding-left: 22px;
+    padding-right: 20px;
+    padding-top: 10px;
+    spacing: 6px;
+    Text {
+        text: root.title;
+        font-size: Tokens.size-label - 2px;
+        font-weight: 800;
+        color: Tokens.muted;
+        vertical-alignment: center;
+    }
+    if root.count != "": Text {
+        text: root.count;
+        font-size: Tokens.size-label - 2px;
+        font-weight: 600;
+        color: Tokens.muted;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
 component MaskItem inherits Rectangle {
     in property <MaskRow> item;
     in property <bool> selected;
@@ -203,13 +232,19 @@ component MaskItem inherits Rectangle {
     callback double-clicked();
     callback hovered();
 
-    if root.item.header: HorizontalLayout {
+    property <string> group-title: root.item.kind == 0 ? @tr("Masks") : root.item.kind == 4 ? @tr("Generators") : @tr("Clipboard history");
+
+    if root.item.header && Tokens.glass: GlassGroupHeader {
+        title: root.group-title;
+    }
+
+    if root.item.header && !Tokens.glass: HorizontalLayout {
         padding-left: 20px;
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
         Text {
-            text: (root.item.kind == 0 ? @tr("Masks") : root.item.kind == 4 ? @tr("Generators") : @tr("Clipboard history")).to-uppercase();
+            text: root.group-title.to-uppercase();
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
             font-weight: 500;
@@ -230,8 +265,9 @@ component MaskItem inherits Rectangle {
     if !root.item.header: Rectangle {
         x: 8px;
         width: parent.width - 16px;
-        border-radius: 4px;
-        background: root.selected ? Tokens.action : transparent;
+        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+        background: root.selected ? Tokens.selection : transparent;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
@@ -240,7 +276,8 @@ component MaskItem inherits Rectangle {
                 text: root.item.kind == 6 ? @tr("Generate again") : root.item.label;
                 horizontal-stretch: 1;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action : Tokens.ink;
+                font-weight: Tokens.weight-result;
+                color: root.selected ? Tokens.selected-ink : Tokens.ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -249,7 +286,7 @@ component MaskItem inherits Rectangle {
                 text: root.item.detail;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-meta;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
@@ -282,13 +319,21 @@ component ResultItem inherits Rectangle {
     callback star-clicked();
     callback remove-clicked();
 
-    if root.item.header: HorizontalLayout {
+    property <string> group-title: root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
+    property <color> type-color: root.item.is-app ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
+
+    if root.item.header && Tokens.glass: GlassGroupHeader {
+        title: root.group-title;
+        count: root.item.count;
+    }
+
+    if root.item.header && !Tokens.glass: HorizontalLayout {
         padding-left: 20px;
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
         Text {
-            text: (root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files")).to-uppercase() + " — " + (root.item.count < 10 ? "0" : "") + root.item.count;
+            text: root.group-title.to-uppercase() + " — " + (root.item.count < 10 ? "0" : "") + root.item.count;
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
             font-weight: 500;
@@ -309,14 +354,23 @@ component ResultItem inherits Rectangle {
     if !root.item.header: Rectangle {
         x: 8px;
         width: parent.width - 16px;
-        border-radius: 4px;
-        background: root.selected ? Tokens.action : transparent;
+        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+        background: root.selected ? Tokens.selection : transparent;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
             spacing: 12px;
             Rectangle {
-                width: 20px;
+                width: Tokens.glass ? 26px : 20px;
+                if Tokens.glass: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: root.type-color.transparentize(0.9);
+                    border-width: Tokens.border-control;
+                    border-color: root.type-color.transparentize(0.75);
+                }
                 if root.item.has-icon: Image {
                     width: 17px;
                     height: 17px;
@@ -327,14 +381,15 @@ component ResultItem inherits Rectangle {
                     width: 17px;
                     height: 17px;
                     source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
-                    tint: root.selected ? Tokens.on-action : root.item.is-app ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
+                    tint: root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
                 }
             }
             Text {
                 text: root.item.title;
                 horizontal-stretch: 1;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action : Tokens.ink;
+                font-weight: Tokens.weight-result;
+                color: root.selected ? Tokens.selected-ink : Tokens.ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -343,7 +398,7 @@ component ResultItem inherits Rectangle {
                 text: root.item.short-folder;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-meta;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
@@ -353,7 +408,7 @@ component ResultItem inherits Rectangle {
                 Icon {
                     width: 14px;
                     source: Icons.close;
-                    tint: root.selected ? Tokens.on-action-muted : transparent;
+                    tint: root.selected ? Tokens.selected-muted : transparent;
                 }
             }
             Rectangle {
@@ -361,7 +416,7 @@ component ResultItem inherits Rectangle {
                 Icon {
                     width: 14px;
                     source: Icons.star;
-                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.on-action-muted : transparent;
+                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.selected-muted : transparent;
                 }
             }
             Rectangle {
@@ -369,7 +424,7 @@ component ResultItem inherits Rectangle {
                 Icon {
                     width: 14px;
                     source: Icons.enter;
-                    tint: root.selected ? Tokens.highlight : transparent;
+                    tint: root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
                 }
             }
         }
@@ -589,6 +644,7 @@ export component Popup inherits Window {
                     height: 34px;
                     mono: true;
                     font-size: Tokens.size-search;
+                    font-weight: Tokens.weight-search;
                     placeholder: @tr("type to search");
                     text <=> root.query;
                     edited(text) => {

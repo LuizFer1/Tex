@@ -1,0 +1,19 @@
+import { Tokens } from "../theme.slint";
+
+/// The ring and the top shine of a selected row in the glass design, drawn over the row's
+/// solid `Tokens.selection` fill. It draws nothing in the classic design.
+export component SelectionRing inherits Rectangle {
+    in property <length> radius: Tokens.radius-card;
+
+    border-radius: root.radius;
+    border-width: Tokens.glass ? Tokens.border-control : 0px;
+    border-color: Tokens.selection-ring;
+
+    if Tokens.glass: Rectangle {
+        x: root.radius;
+        y: Tokens.border-control;
+        width: parent.width - 2 * root.radius;
+        height: 1px;
+        background: Tokens.selection-shine;
+    }
+}
