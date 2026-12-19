@@ -439,11 +439,18 @@ fn actions_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
         is_app: row.is_app,
         is_dir: row.is_dir,
         readable: row.readable,
+        favorite: row.favorite,
         ..Default::default()
     };
     let entries = actions::popup_actions(&facts, false);
     let visible: Vec<usize> = (0..entries.len()).collect();
-    popup.set_panel_rows(crate::panel_rows(&popup, &entries, &visible, false));
+    popup.set_panel_rows(crate::panel_rows(
+        &popup,
+        &entries,
+        &visible,
+        false,
+        row.favorite,
+    ));
     popup.set_panel_title(row.title);
     Ok(popup)
 }
@@ -672,6 +679,7 @@ fn history_actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn 
         &entries,
         &visible,
         !paste_default,
+        row.favorite,
     ));
     slint::platform::update_timers_and_animations();
     window.set_panel_open(true);

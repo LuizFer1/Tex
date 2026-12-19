@@ -121,6 +121,7 @@ struct PanelState {
     entries: Vec<actions::Entry>,
     visible: Vec<usize>,
     swapped: bool,
+    favorite: bool,
 }
 
 static STORE: OnceLock<StoreClient> = OnceLock::new();
@@ -3779,6 +3780,7 @@ fn panel_rows<C: ComponentHandle>(
     entries: &[actions::Entry],
     visible: &[usize],
     swapped: bool,
+    favorite: bool,
 ) -> ModelRc<PanelRow>
 where
     for<'a> ActionLabels<'a>: slint::Global<'a, C>,
@@ -3792,7 +3794,7 @@ where
         .map(|entry| {
             let id = entry.action.id();
             let row = PanelRow {
-                label: usize::try_from(id)
+                label: usize::try_from(actions::label_id(entry.action, favorite))
                     .ok()
                     .and_then(|index| labels.row_data(index))
                     .unwrap_or_default(),
@@ -3825,13 +3827,14 @@ fn open_actions(popup: &Popup) {
     let entries = actions::popup_actions(&facts, reveal_first);
     let swapped = reveal_first && !row.store;
     let visible: Vec<usize> = (0..entries.len()).collect();
-    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped));
+    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped, row.favorite));
     popup.set_panel_title(row.title);
     PANEL.with_borrow_mut(|panel| {
         *panel = PanelState {
             entries,
             visible,
             swapped,
+            favorite: row.favorite,
         };
     });
 }
@@ -3848,9 +3851,10 @@ where
         .iter()
         .map(|label| label.to_string())
         .collect();
-    let (entries, swapped) = PANEL.with_borrow(|panel| (panel.entries.clone(), panel.swapped));
-    let visible = actions::filter(&entries, &labels, text);
-    let rows = panel_rows(window, &entries, &visible, swapped);
+    let (entries, swapped, favorite) =
+        PANEL.with_borrow(|panel| (panel.entries.clone(), panel.swapped, panel.favorite));
+    let visible = actions::filter(&entries, &labels, text, favorite);
+    let rows = panel_rows(window, &entries, &visible, swapped, favorite);
     PANEL.with_borrow_mut(|panel| panel.visible = visible);
     rows
 }
@@ -4121,12 +4125,19 @@ fn open_history_actions(window: &HistoryWindow) {
     let entries = actions::history_actions(row.kind == 0, paste_default);
     let swapped = !paste_default;
     let visible: Vec<usize> = (0..entries.len()).collect();
-    window.set_panel_rows(panel_rows(window, &entries, &visible, swapped));
+    window.set_panel_rows(panel_rows(
+        window,
+        &entries,
+        &visible,
+        swapped,
+        row.favorite,
+    ));
     PANEL.with_borrow_mut(|panel| {
         *panel = PanelState {
             entries,
             visible,
             swapped,
+            favorite: row.favorite,
         };
     });
 }

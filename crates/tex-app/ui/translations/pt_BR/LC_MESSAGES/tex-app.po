@@ -450,6 +450,9 @@ msgstr "nov"
 msgid "Dec"
 msgstr "dez"
 
+msgid "Remove from favorites"
+msgstr "Remover dos favoritos"
+
 msgid "Unfavorite"
 msgstr "Desfavoritar"
 

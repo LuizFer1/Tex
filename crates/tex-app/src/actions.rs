@@ -22,6 +22,8 @@ pub enum Action {
     Delete,
 }
 
+const REMOVE_FAVORITE_LABEL: i32 = 16;
+
 #[allow(dead_code)]
 const ALL: [Action; 16] = [
     Action::Open,
@@ -67,6 +69,16 @@ pub struct RowFacts {
     pub suggested: bool,
     pub window_cmd: bool,
     pub sys_cmd: bool,
+}
+
+/// The index into the kit's labels for `action`: Favorite reads "Remove from favorites" once the
+/// item is a favorite.
+pub fn label_id(action: Action, favorite: bool) -> i32 {
+    if favorite && action == Action::ToggleFavorite {
+        REMOVE_FAVORITE_LABEL
+    } else {
+        action.id()
+    }
 }
 
 /// An action of the panel and the separator group it sits in.
@@ -136,14 +148,14 @@ pub fn history_actions(is_text: bool, paste_default: bool) -> Vec<Entry> {
 }
 
 /// The positions in `entries` whose label has every word of `query`, compared with `fold`.
-/// `labels` are indexed by `Action::id`.
-pub fn filter(entries: &[Entry], labels: &[String], query: &str) -> Vec<usize> {
+/// `labels` are the kit's, indexed by `label_id`.
+pub fn filter(entries: &[Entry], labels: &[String], query: &str, favorite: bool) -> Vec<usize> {
     let words: Vec<String> = fold(query).split_whitespace().map(str::to_string).collect();
     entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| {
-            let label = usize::try_from(entry.action.id())
+            let label = usize::try_from(label_id(entry.action, favorite))
                 .ok()
                 .and_then(|index| labels.get(index))
                 .map(|label| fold(label))
@@ -191,6 +203,7 @@ mod tests {
             "Renomear",
             "Editar",
             "Excluir",
+            "Remover dos favoritos",
         ]
         .map(String::from)
         .to_vec()
@@ -340,18 +353,18 @@ mod tests {
     #[test]
     fn the_filter_ignores_accents_and_case() {
         let list = popup_actions(&file(), false);
-        let found = filter(&list, &labels(), "MOSTRAR pasta");
+        let found = filter(&list, &labels(), "MOSTRAR pasta", false);
         assert_eq!(actions_at(&list, &found), [Action::Reveal]);
-        let found = filter(&list, &labels(), "mascara");
+        let found = filter(&list, &labels(), "mascara", false);
         assert!(found.is_empty());
     }
 
     #[test]
     fn the_filter_needs_every_word() {
         let list = popup_actions(&app(), false);
-        let found = filter(&list, &labels(), "abrir admin");
+        let found = filter(&list, &labels(), "abrir admin", false);
         assert_eq!(actions_at(&list, &found), [Action::OpenAsAdmin]);
-        let found = filter(&list, &labels(), "copiar");
+        let found = filter(&list, &labels(), "copiar", false);
         assert_eq!(
             actions_at(&list, &found),
             [Action::CopyPath, Action::CopyName]
@@ -362,15 +375,37 @@ mod tests {
     fn an_empty_filter_keeps_everything() {
         let list = history_actions(true, true);
         assert_eq!(
-            filter(&list, &labels(), "  "),
+            filter(&list, &labels(), "  ", true),
             (0..list.len()).collect::<Vec<_>>()
         );
     }
 
     #[test]
+    fn a_favorite_reads_remove_from_favorites() {
+        assert_eq!(label_id(Action::ToggleFavorite, false), 6);
+        assert_eq!(
+            label_id(Action::ToggleFavorite, true),
+            REMOVE_FAVORITE_LABEL
+        );
+        assert_eq!(label_id(Action::Open, true), 0);
+        assert_eq!(label_id(Action::Delete, true), 15);
+    }
+
+    #[test]
+    fn the_filter_follows_the_shown_favorite_label() {
+        let list = popup_actions(&file(), false);
+        let favoritar = filter(&list, &labels(), "favoritar", false);
+        assert_eq!(actions_at(&list, &favoritar), [Action::ToggleFavorite]);
+        assert!(filter(&list, &labels(), "favoritar", true).is_empty());
+        let remover = filter(&list, &labels(), "remover favoritos", true);
+        assert_eq!(actions_at(&list, &remover), [Action::ToggleFavorite]);
+        assert!(filter(&list, &labels(), "remover favoritos", false).is_empty());
+    }
+
+    #[test]
     fn a_missing_label_matches_nothing() {
         let list = popup_actions(&file(), false);
-        assert!(filter(&list, &[], "abrir").is_empty());
+        assert!(filter(&list, &[], "abrir", false).is_empty());
     }
 
     fn actions_at(list: &[Entry], positions: &[usize]) -> Vec<Action> {
