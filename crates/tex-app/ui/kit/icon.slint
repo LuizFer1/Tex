@@ -45,6 +45,29 @@ export global Icons {
     out property <image> trash-simple: @image-url("../icons/trash-simple-fill.svg");
     out property <image> circle-half: @image-url("../icons/circle-half-fill.svg");
 
+    /// Same order as results::Category::index.
+    public pure function category(kind: int) -> image {
+        if kind == 0 {
+            return self.app;
+        }
+        if kind == 1 {
+            return self.folder;
+        }
+        if kind == 2 {
+            return self.file;
+        }
+        if kind == 3 {
+            return self.star;
+        }
+        if kind == 4 {
+            return self.hand-pointing;
+        }
+        if kind == 5 {
+            return self.monitor;
+        }
+        return self.power;
+    }
+
     /// Same order as sys_cmd::ALL.
     public pure function sys-kind(kind: int) -> image {
         if kind == 0 {

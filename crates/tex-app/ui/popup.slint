@@ -221,14 +221,30 @@ component MaskCardView inherits Rectangle {
     }
 }
 
+component HeaderIcon inherits VerticalLayout {
+    in property <image> source;
+
+    alignment: center;
+    Icon {
+        width: 13px;
+        height: 13px;
+        source: root.source;
+        tint: Tokens.muted;
+    }
+}
+
 component GlassGroupHeader inherits HorizontalLayout {
     in property <string> title;
     in property <string> count;
+    in property <image> icon;
 
     padding-left: 22px;
     padding-right: 20px;
     padding-top: 10px;
     spacing: 6px;
+    HeaderIcon {
+        source: root.icon;
+    }
     Text {
         text: root.title;
         font-size: Tokens.size-label - 2px;
@@ -259,6 +275,7 @@ component MaskItem inherits Rectangle {
 
     if root.item.header && Tokens.glass: GlassGroupHeader {
         title: root.group-title;
+        icon: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
     }
 
     if root.item.header && !Tokens.glass: HorizontalLayout {
@@ -266,6 +283,9 @@ component MaskItem inherits Rectangle {
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
+        HeaderIcon {
+            source: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
+        }
         Text {
             text: root.group-title.to-uppercase();
             font-family: Tokens.mono-font;
@@ -295,6 +315,23 @@ component MaskItem inherits Rectangle {
             padding-left: 12px;
             padding-right: 12px;
             spacing: 12px;
+            Rectangle {
+                width: Tokens.glass ? 26px : 20px;
+                if Tokens.glass: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: Tokens.type-app.transparentize(0.9);
+                    border-width: Tokens.border-control;
+                    border-color: Tokens.type-app.transparentize(0.75);
+                }
+                Icon {
+                    width: 17px;
+                    height: 17px;
+                    source: root.item.kind == 6 ? Icons.reset : root.item.kind == 5 ? Icons.arrows-clockwise : root.item.kind == 3 ? Icons.clipboard-text : Icons.copy-duotone;
+                    tint: root.selected && !Tokens.glass ? Tokens.selected-ink : Tokens.type-app;
+                }
+            }
             Text {
                 text: root.item.kind == 6 ? @tr("Generate again") : root.item.label;
                 horizontal-stretch: 1;
@@ -446,6 +483,7 @@ component ResultItem inherits Rectangle {
 
     if root.item.header && Tokens.glass: GlassGroupHeader {
         title: root.group-title;
+        icon: Icons.category(root.item.category);
         count: root.item.category == 5 ? "" : root.item.total > root.item.count ? @tr("{0} of {1}", root.item.count, root.item.total) : "" + root.item.count;
     }
 
@@ -454,6 +492,9 @@ component ResultItem inherits Rectangle {
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
+        HeaderIcon {
+            source: Icons.category(root.item.category);
+        }
         Text {
             text: root.group-title.to-uppercase() + " — " + (root.item.total > root.item.count ? @tr("{0} of {1}", root.count-pad, root.item.total).to-uppercase() : root.count-pad);
             font-family: Tokens.mono-font;

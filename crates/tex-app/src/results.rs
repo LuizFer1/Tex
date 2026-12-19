@@ -582,6 +582,51 @@ mod tests {
     use super::*;
     use tex_ipc::VolumeState;
 
+    /// Fails to compile when a category is added, so the icon test below is extended with it.
+    fn every_category(category: Category) -> [Category; 7] {
+        match category {
+            Category::Apps
+            | Category::Folders
+            | Category::Files
+            | Category::Favorites
+            | Category::Suggestions
+            | Category::Window
+            | Category::System => [
+                Category::Apps,
+                Category::Folders,
+                Category::Files,
+                Category::Favorites,
+                Category::Suggestions,
+                Category::Window,
+                Category::System,
+            ],
+        }
+    }
+
+    #[test]
+    fn every_category_has_an_icon() {
+        let icons = include_str!("../ui/kit/icon.slint");
+        let start = icons
+            .find("function category(")
+            .expect("Icons.category exists");
+        let body = &icons[start..];
+        let body = &body[..body.find("/// Same order").unwrap_or(body.len())];
+        let categories = every_category(Category::Apps);
+        for category in categories {
+            let last = category == Category::System;
+            let found = if last {
+                body.contains("return self.power;")
+            } else {
+                body.contains(&format!("if kind == {} {{", category.index()))
+            };
+            assert!(found, "{category:?} has no icon");
+        }
+        let mut indexes: Vec<i32> = categories.iter().map(|c| c.index()).collect();
+        indexes.sort_unstable();
+        indexes.dedup();
+        assert_eq!(indexes.len(), categories.len());
+    }
+
     #[test]
     fn answer_card_comes_before_the_rows() {
         let rows = [false, true, true];
