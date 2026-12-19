@@ -310,6 +310,62 @@ component MaskItem inherits Rectangle {
     }
 }
 
+component HomeBanner inherits Rectangle {
+    in property <int> hour;
+
+    property <string> greeting: root.hour < 12 ? @tr("Good morning") : root.hour < 18 ? @tr("Good afternoon") : @tr("Good evening");
+
+    height: 92px;
+    border-radius: 12px;
+    background: Tokens.highlight;
+    border-width: Tokens.border-control;
+    border-color: Tokens.banner-hover;
+
+    Rectangle {
+        x: 12px;
+        y: Tokens.border-control;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Tokens.shine;
+    }
+    Image {
+        x: 2px;
+        y: 2px;
+        width: 88px;
+        height: 88px;
+        source: Tokens.art-search;
+        image-fit: contain;
+    }
+    VerticalLayout {
+        x: 104px;
+        width: parent.width - 104px - 16px;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.greeting;
+            font-size: 12px;
+            font-weight: 800;
+            color: Tokens.banner-kicker;
+            overflow: elide;
+        }
+        Text {
+            text: @tr("Files, apps, accounts and windows in one place.");
+            font-size: 16px;
+            font-weight: 800;
+            color: Tokens.banner-ink;
+            overflow: elide;
+        }
+        Text {
+            text: @tr("generate cpf · clean · 15% of 320 · left half");
+            font-family: Tokens.mono-font;
+            font-size: 12px;
+            font-weight: 500;
+            color: Tokens.banner-ink-2;
+            overflow: elide;
+        }
+    }
+}
+
 component ResultItem inherits Rectangle {
     in property <ResultRow> item;
     in property <bool> selected;
@@ -500,8 +556,12 @@ export component Popup inherits Window {
     in property <MaskCard> mask-card;
     in property <[MaskRow]> mask-rows;
     in property <int> mask-action;
+    // The favorites and suggestions of the empty popup are on the list.
+    in property <bool> home;
+    in property <int> hour;
     property <string> mask-hints: root.mask-action == 1 ? @tr("enter copy result · esc close") : root.mask-action == 2 ? @tr("enter choose mask · esc close") : root.mask-action == 3 ? @tr("enter generate again · esc close") : root.mask-action == 4 ? @tr("enter choose generator · esc close") : @tr("esc close");
     property <length> answer-height: (root.has-answer || root.has-mask-card) ? 64px : 0px;
+    property <length> banner-height: Tokens.glass && root.home && root.rows.length > 0 ? 98px : 0px;
     property <bool> selected-readable: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].readable;
     property <bool> selected-suggested: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].suggested;
     property <string> base-hints: @tr("↑↓ navigate · enter {0} · ctrl enter {1} · ctrl d favorite · esc close", root.enter-reveals ? root.reveal-text : root.open-text, root.enter-reveals ? root.open-text : root.reveal-text);
@@ -737,10 +797,17 @@ export component Popup inherits Window {
                     }
                 }
 
+                if root.banner-height > 0px: HomeBanner {
+                    x: 14px;
+                    y: 2px;
+                    width: parent.width - 28px;
+                    hour: root.hour;
+                }
+
                 if root.rows.length > 0 || root.mask-rows.length > 0: Rectangle {
-                    y: root.answer-height;
+                    y: root.answer-height + root.banner-height;
                     width: parent.width;
-                    height: parent.height - root.answer-height;
+                    height: parent.height - root.answer-height - root.banner-height;
                     list := Flickable {
                         property <int> current: root.selected;
                         property <length> current-top: 4px + self.current * root.row-height + self.content-y;

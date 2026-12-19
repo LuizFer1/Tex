@@ -2218,6 +2218,7 @@ fn calculate(popup: &Popup) {
 fn search(popup: &Popup, client: &SearchClient) {
     let query = popup.get_query();
     popup.set_expanded(!query.trim().is_empty());
+    popup.set_home(false);
     if let Some(command) = mask_cmd::parse(&query).filter(|_| popup.get_filter() == 0) {
         mask_panel(popup, &command);
         return;
@@ -2259,6 +2260,8 @@ fn show_home(popup: &Popup) {
         home_rows(&favorites, &suggestions, &store_apps)
     });
     popup.set_expanded(!rows.is_empty());
+    popup.set_home(!rows.is_empty());
+    popup.set_hour(i32::from(local_time(now_ms()).hour));
     let model = result_model(&rows);
     for (index, suggested) in suggested_flags(&rows).into_iter().enumerate() {
         if let Some(mut row) = model.row_data(index)

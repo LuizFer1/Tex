@@ -1175,3 +1175,18 @@ msgstr "Trocar a lista pelos geradores padrão?"
 
 msgid "Brings back the generators Tex comes with. The ones you added or changed are lost."
 msgstr "Traz de volta os geradores que vêm com o Tex. Os que você adicionou ou alterou são perdidos."
+
+msgid "Good morning"
+msgstr "Bom dia"
+
+msgid "Good afternoon"
+msgstr "Boa tarde"
+
+msgid "Good evening"
+msgstr "Boa noite"
+
+msgid "Files, apps, accounts and windows in one place."
+msgstr "Arquivos, apps, contas e janelas num lugar só."
+
+msgid "generate cpf · clean · 15% of 320 · left half"
+msgstr "gerar cpf · limpar · 15% de 320 · metade esquerda"

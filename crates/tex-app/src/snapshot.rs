@@ -371,6 +371,8 @@ fn home_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let rows = home_rows(&favorite_refs, &suggestion_refs, &[]);
     let starred: Vec<&str> = favorites.iter().map(|f| f.path.as_str()).collect();
     popup.set_expanded(true);
+    popup.set_home(true);
+    popup.set_hour(9);
     popup.set_rows(result_model(
         &rows,
         &starred,
