@@ -747,7 +747,7 @@ export component HistoryWindow inherits Window {
                                                             Icon {
                                                                 width: 13px;
                                                                 source: Icons.star;
-                                                                tint: Tokens.action;
+                                                                tint: Tokens.highlight;
                                                             }
                                                         }
                                                         Text {
@@ -829,11 +829,7 @@ export component HistoryWindow inherits Window {
                                         y: 6px;
                                         width: 14px;
                                         source: Icons.star;
-                                        tint: is-selected ? Tokens.selected-ink : Tokens.action;
-                                        animate tint {
-                                            duration: root.keyboard ? Tokens.motion-fast : 0ms;
-                                            easing: cubic-bezier(0.2, 0, 0, 1);
-                                        }
+                                        tint: Tokens.highlight;
                                     }
 
                                     cell-touch := TouchArea {
