@@ -1,0 +1,611 @@
+use std::cell::RefCell;
+use std::error::Error;
+use std::path::Path;
+use std::rc::Rc;
+use std::thread::sleep;
+use std::time::Duration;
+
+use slint::language::ColorScheme;
+use slint::platform::software_renderer::{
+    MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
+};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use tex_clipboard::{Rgba, encode_png};
+use tex_platform::LocalTime;
+
+use crate::favorites::Favorite;
+use crate::history::{day_starts_through, size_parts, when_parts};
+use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
+use crate::results::{Row, file_icon, header_counts, home_rows, readable, short_path};
+use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings};
+use crate::shortcut::Shortcut;
+use crate::theme::{self, Design};
+use crate::{
+    Artwork, HistoryRow, HistoryWindow, MaskCard, MaskRow, Popup, ResultRow, SettingsWindow,
+    Tokens, app, mask_cmd,
+};
+
+const HISTORY_HEIGHT: f32 = 618.0;
+const SETTINGS_WIDTH: f32 = 740.0;
+const SETTINGS_HEIGHT: f32 = 690.0;
+const ROUNDS: usize = 4;
+const ROUND_WAIT: Duration = Duration::from_millis(100);
+
+thread_local! {
+    static LAST: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+}
+
+struct Capture;
+
+impl Platform for Capture {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        LAST.with_borrow_mut(|last| *last = Some(window.clone()));
+        Ok(window)
+    }
+}
+
+/// The corner radius and tab measures a popup window is cut with, in physical pixels.
+struct Cut {
+    tab_width: i32,
+    tab_height: i32,
+    radius: i32,
+}
+
+type Screen = fn(&Design, bool) -> Result<Frame, Box<dyn Error>>;
+
+struct Frame {
+    width: u32,
+    height: u32,
+    pixels: Vec<PremultipliedRgbaColor>,
+    cut: Option<Cut>,
+}
+
+/// Whether a pixel belongs to the region `shape_tabbed_window` gives a popup: the body
+/// (rounded, with a square top-left corner) joined to the tab above its left side.
+pub fn inside_region(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    tab_width: i32,
+    tab_height: i32,
+    radius: i32,
+) -> bool {
+    let body = rounded(x, y, 0, tab_height, width + 1, height + 1, radius);
+    let corner = x < radius + 1 && y >= tab_height && y < tab_height + radius + 1;
+    let tab = rounded(x, y, 0, 0, tab_width + 1, tab_height + radius * 2, radius);
+    body || corner || tab
+}
+
+fn rounded(x: i32, y: i32, left: i32, top: i32, right: i32, bottom: i32, radius: i32) -> bool {
+    if x < left || x >= right || y < top || y >= bottom {
+        return false;
+    }
+    let radius = radius.min((right - left) / 2).min((bottom - top) / 2) as f32;
+    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+    let nearest_x = px.clamp(left as f32 + radius, right as f32 - radius);
+    let nearest_y = py.clamp(top as f32 + radius, bottom as f32 - radius);
+    (px - nearest_x).powi(2) + (py - nearest_y).powi(2) <= radius * radius
+}
+
+/// Renders every screen of every design in both themes into `folder` as
+/// `<design>-<claro|escuro>-<screen>.png`, without a service, a database or a network.
+pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(folder)?;
+    slint::platform::set_platform(Box::new(Capture))?;
+    app::apply_language(Language::PtBr);
+    let screens: [(&str, Screen); 5] = [
+        ("popup-busca", search_screen),
+        ("popup-inicio", home_screen),
+        ("popup-mascara", mask_screen),
+        ("historico", history_screen),
+        ("config-geral", settings_screen),
+    ];
+    for design in theme::DESIGNS {
+        for dark in [false, true] {
+            for (name, build) in &screens {
+                let frame = build(design, dark)?;
+                let file = format!(
+                    "{}-{}-{name}.png",
+                    design.id,
+                    if dark { "escuro" } else { "claro" }
+                );
+                let path = folder.join(file);
+                std::fs::write(&path, encode_png(&straight(&frame)))?;
+                println!("{}", path.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Converts the premultiplied pixels to straight RGBA, clearing what the window region cuts away.
+fn straight(frame: &Frame) -> Rgba {
+    let mut pixels = Vec::with_capacity(frame.pixels.len() * 4);
+    for (index, pixel) in frame.pixels.iter().enumerate() {
+        let (x, y) = (index as u32 % frame.width, index as u32 / frame.width);
+        let inside = frame.cut.as_ref().is_none_or(|cut| {
+            inside_region(
+                x as i32,
+                y as i32,
+                frame.width as i32,
+                frame.height as i32,
+                cut.tab_width,
+                cut.tab_height,
+                cut.radius,
+            )
+        });
+        if !inside || pixel.alpha == 0 {
+            pixels.extend([0, 0, 0, 0]);
+            continue;
+        }
+        let alpha = u32::from(pixel.alpha);
+        let unmultiply =
+            |channel: u8| ((u32::from(channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+        pixels.extend([
+            unmultiply(pixel.red),
+            unmultiply(pixel.green),
+            unmultiply(pixel.blue),
+            pixel.alpha,
+        ]);
+    }
+    Rgba {
+        width: frame.width,
+        height: frame.height,
+        pixels,
+    }
+}
+
+fn scheme(dark: bool) -> ColorScheme {
+    if dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    }
+}
+
+macro_rules! themed {
+    ($ui:expr, $design:expr, $dark:expr) => {{
+        $ui.set_scheme(scheme($dark));
+        crate::apply_design(
+            &$ui.global::<Tokens>(),
+            &$ui.global::<Artwork>(),
+            $design,
+            $dark,
+        );
+    }};
+}
+
+/// Shows `ui` in a software window of `size` logical pixels and draws it once its animations have settled.
+fn render<C: ComponentHandle>(
+    ui: &C,
+    size: impl FnOnce() -> (f32, f32),
+    cut: Option<(f32, f32, f32)>,
+) -> Result<Frame, Box<dyn Error>> {
+    ui.show()?;
+    let size = size();
+    ui.window()
+        .set_size(slint::LogicalSize::new(size.0, size.1));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let window = LAST
+        .with_borrow(Clone::clone)
+        .ok_or("the platform made no window")?;
+    let size = ui.window().size();
+    let (width, height) = (size.width, size.height);
+    let mut pixels = vec![PremultipliedRgbaColor::default(); width as usize * height as usize];
+    for round in 0..ROUNDS {
+        if round > 0 {
+            sleep(ROUND_WAIT);
+        }
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            pixels.fill(PremultipliedRgbaColor::default());
+            renderer.render(&mut pixels, width as usize);
+        });
+    }
+    let scale = ui.window().scale_factor();
+    let cut = cut.map(|(tab_width, tab_height, radius)| Cut {
+        tab_width: crate::placement::physical(tab_width, scale),
+        tab_height: crate::placement::physical(tab_height, scale),
+        radius: crate::placement::physical(radius, scale),
+    });
+    ui.hide()?;
+    Ok(Frame {
+        width,
+        height,
+        pixels,
+        cut,
+    })
+}
+
+fn popup_frame(popup: &Popup, design: &Design) -> Result<Frame, Box<dyn Error>> {
+    let cut = (
+        popup.get_tab_width(),
+        popup.get_tab_height(),
+        design.shape.radius_tab,
+    );
+    render(
+        popup,
+        || (POPUP_WIDTH, popup.get_content_height()),
+        Some(cut),
+    )
+}
+
+fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc<ResultRow> {
+    let model: Vec<ResultRow> = rows
+        .iter()
+        .zip(header_counts(rows))
+        .enumerate()
+        .map(|(index, (row, count))| match row {
+            Row::Header(category) => ResultRow {
+                header: true,
+                category: category.index(),
+                count: count as i32,
+                ..Default::default()
+            },
+            Row::Item {
+                name,
+                folder,
+                path,
+                is_dir,
+                is_app,
+            } => ResultRow {
+                title: name.as_str().into(),
+                folder: folder.as_str().into(),
+                short_folder: short_path(folder).into(),
+                path: path.as_str().into(),
+                is_dir: *is_dir,
+                is_app: *is_app,
+                readable: readable(name, *is_dir, *is_app, &[]),
+                file_icon: file_icon(name).index(),
+                favorite: favorites.contains(&path.as_str()),
+                suggested: suggested.get(index).copied().unwrap_or(false),
+                ..Default::default()
+            },
+        })
+        .collect();
+    ModelRc::new(VecModel::from(model))
+}
+
+fn item(name: &str, folder: &str, is_dir: bool, is_app: bool) -> Row {
+    Row::Item {
+        name: name.into(),
+        folder: folder.into(),
+        path: format!("{folder}\\{name}"),
+        is_dir,
+        is_app,
+    }
+}
+
+fn item_paths(rows: &[Row]) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter_map(|(index, row)| row.is_item().then_some(index))
+        .collect()
+}
+
+fn footer_status(popup: &Popup) {
+    popup.set_status_ready_letters("C: D:".into());
+    popup.set_status_ready_total("1.482.903".into());
+}
+
+fn search_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    let documents = "C:\\Users\\ana\\Documents";
+    let start_menu = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
+    let rows = vec![
+        Row::Header(crate::results::Category::Apps),
+        item("Relatório Gerencial", start_menu, false, true),
+        Row::Header(crate::results::Category::Files),
+        item(
+            "relatorio-vendas-2026.xlsx",
+            &format!("{documents}\\Trabalho"),
+            false,
+            false,
+        ),
+        item(
+            "Relatório Anual 2025.pdf",
+            &format!("{documents}\\Trabalho\\Arquivo"),
+            false,
+            false,
+        ),
+        item("relatorio_mensal.docx", documents, false, false),
+        Row::Header(crate::results::Category::Folders),
+        item("Relatórios", &format!("{documents}\\Trabalho"), true, false),
+    ];
+    let items = item_paths(&rows);
+    let favorite = match &rows[items[2]] {
+        Row::Item { path, .. } => path.clone(),
+        Row::Header(_) => String::new(),
+    };
+    popup.set_query("relat".into());
+    popup.set_expanded(true);
+    popup.set_rows(result_model(&rows, &[favorite.as_str()], &[]));
+    popup.set_selected(items[1] as i32);
+    footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn home_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    let start_menu = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
+    let favorites = [
+        Favorite {
+            path: format!("{start_menu}\\Mozilla Firefox.lnk"),
+            name: "Mozilla Firefox".into(),
+            is_dir: false,
+            is_app: true,
+        },
+        Favorite {
+            path: "C:\\Users\\ana\\Documents\\Trabalho".into(),
+            name: "Trabalho".into(),
+            is_dir: true,
+            is_app: false,
+        },
+    ];
+    let suggestions = [
+        format!("{start_menu}\\Visual Studio Code.lnk"),
+        format!("{start_menu}\\Calculadora.lnk"),
+        format!("{start_menu}\\Bloco de Notas.lnk"),
+    ];
+    let favorite_refs: Vec<&Favorite> = favorites.iter().collect();
+    let suggestion_refs: Vec<&str> = suggestions.iter().map(String::as_str).collect();
+    let rows = home_rows(&favorite_refs, &suggestion_refs, &[]);
+    let starred: Vec<&str> = favorites.iter().map(|f| f.path.as_str()).collect();
+    popup.set_expanded(true);
+    popup.set_rows(result_model(
+        &rows,
+        &starred,
+        &crate::results::suggested_flags(&rows),
+    ));
+    popup.set_selected(item_paths(&rows)[0] as i32);
+    footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    let settings = Settings::default();
+    let masks = settings.compiled_masks();
+    let entries = settings.mask_entries();
+    let query = "limpar 123.456.789-09";
+    popup.set_query(query.into());
+    popup.set_expanded(true);
+    let command = mask_cmd::parse(query).ok_or("the mask command did not parse")?;
+    let view = mask_cmd::view(&command, &masks, &[], 0);
+    let rows = mask_cmd::rows(&view, &[]);
+    let lines: Vec<MaskRow> = rows
+        .iter()
+        .map(|row| crate::mask_line(row, &masks, &entries, &[]))
+        .collect();
+    let copy = view.outcome.is_some();
+    let card = view.outcome.map(|outcome| MaskCard {
+        input: mask_cmd::preview(&view.input, 60).into(),
+        output: mask_cmd::preview(&outcome.output, 60).into(),
+        mask: outcome.mask.into(),
+        count: outcome.count as i32,
+        generated: false,
+    });
+    crate::draw_panel(&popup, card, Some(lines), &[], &rows, copy);
+    footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = HistoryWindow::new()?;
+    themed!(window, design, dark);
+    let now = LocalTime {
+        year: 2026,
+        month: 12,
+        day: 18,
+        hour: 16,
+        minute: 40,
+    };
+    let at = |day: u8, hour: u8, minute: u8| LocalTime {
+        day,
+        hour,
+        minute,
+        ..now
+    };
+    let text = |title: &str, size: u64, when: LocalTime, favorite: bool| {
+        history_row(0, title, size, when, now, favorite)
+    };
+    let mut thumbnail = history_row(1, "", 48_213, at(18, 15, 2), now, false);
+    thumbnail.thumbnail = sample_thumbnail();
+    thumbnail.width = 1280;
+    thumbnail.height = 720;
+    let rows = vec![
+        text(
+            "Reunião de alinhamento às 15h, sala 3",
+            38,
+            at(18, 16, 31),
+            false,
+        ),
+        text(
+            "https://example.com/docs/guia-de-uso?versao=2",
+            47,
+            at(18, 16, 12),
+            true,
+        ),
+        text(
+            "Segue o relatório mensal em anexo. Qualquer dúvida, é só chamar.",
+            66,
+            at(18, 15, 44),
+            false,
+        ),
+        thumbnail,
+        text(
+            "SELECT nome, email FROM clientes WHERE ativo = 1;",
+            51,
+            at(17, 18, 20),
+            false,
+        ),
+        text("123.456.789-09", 14, at(17, 11, 5), false),
+        text(
+            "Lista de compras: café, pão, leite, ovos",
+            41,
+            at(16, 9, 30),
+            false,
+        ),
+    ];
+    let dates: Vec<[i32; 3]> = rows
+        .iter()
+        .map(|r| [r.date_day, r.date_month, r.date_year])
+        .collect();
+    let selected = 1;
+    window.set_current_year(i32::from(now.year));
+    window.set_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_selected(selected);
+    window.set_selected_headers(day_starts_through(&dates, selected as usize) as i32);
+    let content = "https://example.com/docs/guia-de-uso?versao=2";
+    window.set_content_text(content.into());
+    window.set_content_preview(content.into());
+    window.set_content_kind(0);
+    let cut = (
+        window.get_tab_width(),
+        window.get_tab_height(),
+        design.shape.radius_tab,
+    );
+    render(&window, || (HISTORY_WIDTH, HISTORY_HEIGHT), Some(cut))
+}
+
+fn history_row(
+    kind: i32,
+    title: &str,
+    size: u64,
+    when: LocalTime,
+    now: LocalTime,
+    favorite: bool,
+) -> HistoryRow {
+    let parts = when_parts(when, now);
+    let size = size_parts(size, ',');
+    HistoryRow {
+        id: SharedString::from(format!(
+            "{}",
+            when.day as u32 * 10_000 + when.hour as u32 * 100 + when.minute as u32
+        )),
+        kind,
+        title: title.into(),
+        favorite,
+        day: parts.day,
+        time: parts.time.into(),
+        date_day: parts.date[0],
+        date_month: parts.date[1],
+        date_year: parts.date[2],
+        size_value: size.value.into(),
+        size_unit: size.unit,
+        ..Default::default()
+    }
+}
+
+fn sample_thumbnail() -> Image {
+    let (width, height) = (96u32, 54u32);
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let sun = (x as i32 - 68).pow(2) + (y as i32 - 16).pow(2) < 80;
+            let hill = y as i32 > 38 - ((x as f32 / 9.0).sin() * 6.0) as i32;
+            let pixel = if sun {
+                [250, 214, 96, 255]
+            } else if hill {
+                [64, 140, 84, 255]
+            } else {
+                [90 + (y * 2) as u8, 150 + y as u8, 220, 255]
+            };
+            pixels.extend(pixel);
+        }
+    }
+    crate::rgba_image(&Rgba {
+        width,
+        height,
+        pixels,
+    })
+}
+
+fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = SettingsWindow::new()?;
+    themed!(window, design, dark);
+    let settings = Settings::default();
+    let shortcut = Shortcut::parse(DEFAULT_HOTKEY).ok_or("default hotkey")?;
+    let history = Shortcut::parse(DEFAULT_HISTORY_HOTKEY).ok_or("default history hotkey")?;
+    window.set_version(env!("CARGO_PKG_VERSION").into());
+    window.set_current_tab(0);
+    window.set_language(1);
+    window.set_theme(if dark { 2 } else { 1 });
+    window.set_hotkey_text(shortcut.display().into());
+    window.set_hotkey_keys(crate::keys_model(&shortcut));
+    window.set_history_hotkey_text(history.display().into());
+    window.set_history_hotkey_keys(crate::keys_model(&history));
+    window.set_start_with_windows(true);
+    window.set_auto_update(true);
+    window.set_update_state(2);
+    crate::fill_folders(&window, &settings);
+    crate::fill_ignored_apps(&window, &settings);
+    crate::fill_masks(&window, &settings);
+    crate::fill_generators(&window, &settings);
+    render(&window, || (SETTINGS_WIDTH, SETTINGS_HEIGHT), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: i32 = 700;
+    const H: i32 = 420;
+    const TAB_W: i32 = 120;
+    const TAB_H: i32 = 30;
+    const RADIUS: i32 = 12;
+
+    fn inside(x: i32, y: i32) -> bool {
+        inside_region(x, y, W, H, TAB_W, TAB_H, RADIUS)
+    }
+
+    #[test]
+    fn the_tab_and_the_body_are_inside() {
+        assert!(inside(TAB_W / 2, 5));
+        assert!(inside(W / 2, H / 2));
+        assert!(inside(5, TAB_H + 20));
+    }
+
+    #[test]
+    fn the_area_beside_the_tab_is_outside() {
+        assert!(!inside(TAB_W + 30, 5));
+        assert!(!inside(W - 1, 0));
+        assert!(!inside(W / 2, TAB_H - 1));
+    }
+
+    #[test]
+    fn the_tab_top_left_corner_is_rounded() {
+        assert!(!inside(0, 0));
+        assert!(inside(RADIUS, 0));
+        assert!(inside(0, RADIUS));
+    }
+
+    #[test]
+    fn the_body_keeps_a_square_top_left_corner() {
+        assert!(inside(0, TAB_H));
+        assert!(inside(1, TAB_H + 1));
+    }
+
+    #[test]
+    fn the_other_body_corners_are_rounded() {
+        assert!(!inside(W - 1, TAB_H));
+        assert!(!inside(W - 1, H - 1));
+        assert!(!inside(0, H - 1));
+        assert!(inside(W - RADIUS - 1, H - 1));
+        assert!(inside(W - 1, TAB_H + RADIUS + 1));
+    }
+
+    #[test]
+    fn pixels_past_the_window_are_outside() {
+        assert!(!inside(-1, 5));
+        assert!(!inside(W + 1, H / 2));
+        assert!(!inside(W / 2, H + 1));
+    }
+}

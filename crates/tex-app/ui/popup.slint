@@ -459,6 +459,7 @@ export component Popup inherits Window {
     in-out property <bool> expanded;
     out property <length> tab-width: frame.tab-width;
     out property <length> tab-height: frame.tab-height;
+    out property <length> content-height: frame.preferred-height;
 
     callback dismissed();
     callback query-edited(string);

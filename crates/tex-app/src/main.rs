@@ -20,6 +20,8 @@ mod results;
 mod search_client;
 mod settings;
 mod shortcut;
+#[cfg(debug_assertions)]
+mod snapshot;
 mod store;
 mod store_client;
 mod theme;
@@ -160,6 +162,13 @@ fn with_onboarding<R>(f: impl FnOnce(&mut Onboarding) -> R) -> Option<R> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::args()
+        .skip_while(|arg| arg != "--snapshot")
+        .nth(1)
+    {
+        return snapshot::run(std::path::Path::new(&folder));
+    }
     let path = settings_path();
     let upgrade = path.exists();
     let settings = settings::load(&path);
