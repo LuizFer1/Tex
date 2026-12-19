@@ -13,6 +13,9 @@ export component TextField inherits Rectangle {
     // Paints the box in the action color while it has the focus.
     in property <bool> ring;
     out property <bool> has-focus: input.has-focus;
+    // Where the cursor and the other end of the selection are, in bytes of the text.
+    out property <int> cursor-offset: input.cursor-position-byte-offset;
+    out property <int> anchor-offset: input.anchor-position-byte-offset;
     callback edited(string);
     callback accepted(string);
 

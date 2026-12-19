@@ -333,6 +333,41 @@ component MaskItem inherits Rectangle {
     }
 }
 
+component CommandChip inherits Rectangle {
+    in property <string> word;
+    // 0 clean, 1 format, 2 generate.
+    in property <int> kind;
+
+    width: content.preferred-width;
+    height: 24px;
+    border-radius: 6px;
+    background: Tokens.tag;
+    border-width: Tokens.border-control;
+    border-color: Tokens.tag-ring;
+
+    content := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 9px;
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 13px;
+                height: 13px;
+                source: root.kind == 2 ? Icons.arrows-clockwise : Icons.copy-duotone;
+                tint: Tokens.tag-ink;
+            }
+        }
+        Text {
+            text: root.word.to-lowercase();
+            font-size: 12px;
+            font-weight: 800;
+            color: Tokens.tag-ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component HomeBanner inherits Rectangle {
     in property <int> hour;
 
@@ -634,9 +669,15 @@ export component Popup inherits Window {
     default-font-family: Tokens.ui-font;
     forward-focus: input;
 
+    // What the search field holds. After a command word the word is `command-chip` and this is the
+    // rest, so the whole query is the chip, a space and this.
     in-out property <string> query;
+    in-out property <string> command-chip;
+    // 0 clean, 1 format, 2 generate.
+    in property <int> chip-kind;
     // The query cut for the empty state's message.
     in property <string> empty-query;
+    out property <int> field-cursor: input.cursor-offset;
     in property <[ResultRow]> rows;
     in property <int> selected: -1;
     in property <string> status-indexing;
@@ -693,6 +734,7 @@ export component Popup inherits Window {
 
     callback dismissed();
     callback query-edited(string);
+    callback chip-removed();
     callback filter-changed(int);
     callback step(int);
     callback select(int);
@@ -716,6 +758,7 @@ export component Popup inherits Window {
     public function reset() {
         root.panel-open = false;
         root.query = "";
+        root.command-chip = "";
         root.filter = 0;
         root.expanded = false;
         input.focus();
@@ -761,6 +804,10 @@ export component Popup inherits Window {
         root.close-panel();
     }
 
+    changed command-chip => {
+        root.close-panel();
+    }
+
     changed filter => {
         root.close-panel();
     }
@@ -799,6 +846,10 @@ export component Popup inherits Window {
             }
             if event.text == Key.Escape {
                 root.dismissed();
+                return accept;
+            }
+            if event.text == Key.Backspace && root.command-chip != "" && input.cursor-offset == 0 && input.anchor-offset == 0 {
+                root.chip-removed();
                 return accept;
             }
             if event.text == Key.DownArrow {
@@ -873,13 +924,20 @@ export component Popup inherits Window {
                     color: Tokens.action;
                     vertical-alignment: center;
                 }
+                if root.command-chip != "": VerticalLayout {
+                    alignment: center;
+                    CommandChip {
+                        word: root.command-chip;
+                        kind: root.chip-kind;
+                    }
+                }
                 input := TextField {
                     horizontal-stretch: 1;
                     height: 34px;
                     mono: true;
                     font-size: Tokens.size-search;
                     font-weight: Tokens.weight-search;
-                    placeholder: @tr("type to search");
+                    placeholder: root.command-chip == "" ? @tr("type to search") : root.chip-kind == 0 ? @tr("text, or ↓ to pick from the history") : root.chip-kind == 1 ? @tr("mask name and text") : @tr("generator name and quantity");
                     text <=> root.query;
                     edited(text) => {
                         root.query-edited(text);

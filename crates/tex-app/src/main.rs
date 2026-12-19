@@ -559,6 +559,18 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let client = client.clone();
         move |_| {
             if let Some(popup) = popup.upgrade() {
+                settle_chip(&popup);
+                disarm(&popup);
+                search(&popup, &client);
+            }
+        }
+    });
+    popup.on_chip_removed({
+        let popup = popup.as_weak();
+        let client = client.clone();
+        move || {
+            if let Some(popup) = popup.upgrade() {
+                remove_chip(&popup);
                 disarm(&popup);
                 search(&popup, &client);
             }
@@ -2199,7 +2211,7 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
             });
         (keep, app.settings.general.popup_monitor)
     });
-    let keep = keep && seed.is_none() && !popup.get_query().trim().is_empty();
+    let keep = keep && seed.is_none() && !full_query(&popup).trim().is_empty();
     if !keep {
         popup.invoke_reset();
         popup.set_rows(ModelRc::default());
@@ -2312,10 +2324,79 @@ fn open_mask_seed(popup: &Popup, client: &SearchClient, text: String) {
         app.mask_chosen = 0;
         app.mask_seed_text = Some(text);
     });
-    let end = query.len();
-    popup.set_query(query.into());
+    set_full_query(popup, &query);
     search(popup, client);
-    popup.invoke_cursor_to(end as i32);
+    popup.invoke_cursor_to(popup.get_query().len() as i32);
+}
+
+/// The query as the commands read it: the command chip, a space and the search field's text.
+fn full_query(popup: &Popup) -> String {
+    let chip = popup.get_command_chip();
+    if chip.is_empty() {
+        popup.get_query().to_string()
+    } else {
+        format!("{chip} {}", popup.get_query())
+    }
+}
+
+/// Puts `query` in the search field, taking its command word out as the chip.
+fn set_full_query(popup: &Popup, query: &str) {
+    match mask_cmd::split_chip(query) {
+        Some((word, rest)) => {
+            set_chip(popup, word);
+            popup.set_query(rest.into());
+        }
+        None => {
+            popup.set_command_chip("".into());
+            popup.set_query(query.into());
+        }
+    }
+}
+
+fn set_chip(popup: &Popup, word: &str) {
+    let kind = match mask_cmd::command_kind(word) {
+        Some(mask_cmd::Kind::Clean) | None => 0,
+        Some(mask_cmd::Kind::Format) => 1,
+        Some(mask_cmd::Kind::Generate) => 2,
+    };
+    popup.set_chip_kind(kind);
+    popup.set_command_chip(word.into());
+}
+
+/// After an edit of the search field: a command word followed by a space becomes the chip, keeping
+/// the cursor where it was in the text that stays; with a chip, spaces at the start of the field
+/// are dropped, so the chip's word and the text stay apart.
+fn settle_chip(popup: &Popup) {
+    let text = popup.get_query();
+    let cursor = usize::try_from(popup.get_field_cursor()).unwrap_or(0);
+    if popup.get_command_chip().is_empty() {
+        let Some((word, rest)) = mask_cmd::split_chip(&text) else {
+            return;
+        };
+        let cursor = cursor
+            .saturating_sub(text.len() - rest.len())
+            .min(rest.len());
+        set_chip(popup, word);
+        popup.set_query(rest.into());
+        popup.invoke_cursor_to(cursor as i32);
+    } else {
+        let rest = text.trim_start();
+        if rest.len() != text.len() {
+            let cursor = cursor.saturating_sub(text.len() - rest.len());
+            popup.set_query(rest.into());
+            popup.invoke_cursor_to(cursor as i32);
+        }
+    }
+}
+
+/// Backspace at the start of the field with a chip: the word comes back as text, without the
+/// space, and the cursor goes to its end.
+fn remove_chip(popup: &Popup) {
+    let word = popup.get_command_chip();
+    let text = format!("{word}{}", popup.get_query());
+    popup.set_command_chip("".into());
+    popup.set_query(text.into());
+    popup.invoke_cursor_to(word.len() as i32);
 }
 
 /// Shows the calculator's card for the current query, selecting it, or hides it and gives the
@@ -2329,7 +2410,7 @@ fn calculate(popup: &Popup) {
     });
     let context = tex_calc::Context::now(app::calc_locale(language));
     let answer = if enabled && popup.get_filter() == 0 {
-        tex_calc::evaluate(&popup.get_query(), &context)
+        tex_calc::evaluate(&full_query(popup), &context)
     } else {
         None
     };
@@ -2369,7 +2450,7 @@ fn calculate(popup: &Popup) {
 }
 
 fn search(popup: &Popup, client: &SearchClient) {
-    let query = popup.get_query();
+    let query = full_query(popup);
     popup.set_expanded(!query.trim().is_empty());
     popup.set_empty_query(window_cmd::cut_title(query.trim()).into());
     popup.set_home(false);
@@ -2552,7 +2633,7 @@ fn toggle_favorite(popup: &Popup, index: i32) {
         app.save_favorites();
         now_favorite
     });
-    if !popup.get_query().trim().is_empty() {
+    if !full_query(popup).trim().is_empty() {
         row.favorite = now_favorite;
         rows.set_row_data(index, row);
         return;
@@ -2905,7 +2986,7 @@ fn select_mask(popup: &Popup, selection: Option<Selection>) {
     match selection.and_then(|selection| clip_at(popup, selection)) {
         Some(clip) => {
             with_app(|app| app.mask_chosen = clip);
-            if let Some(command) = mask_cmd::parse(&popup.get_query()) {
+            if let Some(command) = mask_cmd::parse(&full_query(popup)) {
                 show_mask(popup, &command);
             }
         }
@@ -2953,7 +3034,7 @@ fn copy_mask(popup: &Popup) {
 /// Enter on a line of the command panel: copies the result, or completes the query with the
 /// suggested mask and puts the cursor at its end.
 fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
-    let Some(command) = mask_cmd::parse(&popup.get_query()) else {
+    let Some(command) = mask_cmd::parse(&full_query(popup)) else {
         return;
     };
     let selection = usize::try_from(index).ok().map(Selection::Row);
@@ -2971,10 +3052,9 @@ fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
                 (name, view)
             });
             let query = mask_cmd::complete(&command, &view, &name);
-            let end = query.len();
-            popup.set_query(query.into());
+            set_full_query(popup, &query);
             search(popup, client);
-            popup.invoke_cursor_to(end as i32);
+            popup.invoke_cursor_to(popup.get_query().len() as i32);
         }
         mask_cmd::Action::ChooseGenerator(generator) => {
             let name = with_app(|app| {
@@ -2984,10 +3064,9 @@ fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
                     .map_or_else(String::new, |generator| generator.name.clone())
             });
             let query = gen_cmd::complete(&command, &name);
-            let end = query.len();
-            popup.set_query(query.into());
+            set_full_query(popup, &query);
             search(popup, client);
-            popup.invoke_cursor_to(end as i32);
+            popup.invoke_cursor_to(popup.get_query().len() as i32);
         }
         mask_cmd::Action::Again => {
             with_app(|app| app.gen_cache = None);
@@ -3015,7 +3094,7 @@ fn recent_texts(windows: &Windows, texts: Vec<(i64, String)>) {
     };
     if waiting
         && popup.window().is_visible()
-        && let Some(command) = mask_cmd::parse(&popup.get_query())
+        && let Some(command) = mask_cmd::parse(&full_query(&popup))
     {
         show_mask(&popup, &command);
     }
@@ -3042,7 +3121,7 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             let Some(popup) = popup else {
                 return;
             };
-            if popup.get_query().trim().is_empty()
+            if full_query(&popup).trim().is_empty()
                 || popup.get_mask_mode()
                 || !latest.is(results.id)
             {
@@ -3053,7 +3132,7 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             let (show_apps, favorites) = with_app(|app| {
                 let favorites: Vec<Favorite> = app
                     .favorites
-                    .matching(&popup.get_query(), filter, app.shown())
+                    .matching(&full_query(&popup), filter, app.shown())
                     .into_iter()
                     .cloned()
                     .collect();
@@ -3061,20 +3140,20 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             });
             let totals = Totals::new(
                 results.counts,
-                store::extra_apps(&results.hits, &store_apps, &popup.get_query(), show_apps),
+                store::extra_apps(&results.hits, &store_apps, &full_query(&popup), show_apps),
             );
             set_tab_counts(&popup, Some(totals));
             let hits = store::merge(
                 results.hits,
                 &store_apps,
-                &popup.get_query(),
+                &full_query(&popup),
                 filter,
                 show_apps,
                 (search_client::LIMIT as usize).saturating_sub(favorites.len()),
             );
             let favorites: Vec<&Favorite> = favorites.iter().collect();
             let rows = with_favorites(build_rows(&hits, &store_apps), &favorites, &store_apps);
-            let rows = command_rows(rows, &popup.get_query(), filter);
+            let rows = command_rows(rows, &full_query(&popup), filter);
             let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
             let selected = step_selection(&is_item, None, 1);
             disarm(&popup);
@@ -3121,7 +3200,8 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
         Event::Unavailable => {
             if let Some(popup) = popup {
                 if !popup.get_mask_mode() {
-                    let rows = command_rows(Vec::new(), &popup.get_query(), current_filter(&popup));
+                    let rows =
+                        command_rows(Vec::new(), &full_query(&popup), current_filter(&popup));
                     let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
                     disarm(&popup);
                     ensure_bin(&popup, &rows);
@@ -3448,7 +3528,7 @@ fn run_sys_row(popup: &Popup, index: i32, repeat: bool) {
     else {
         return;
     };
-    let query = popup.get_query().to_string();
+    let query = full_query(popup).to_string();
     let press = with_app(|app| sys_cmd::press(app.sys_pending.as_ref(), command, &query, repeat));
     match press {
         sys_cmd::Press::Ignore => {}

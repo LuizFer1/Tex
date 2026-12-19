@@ -25,7 +25,7 @@ use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
     Artwork, HistoryRow, HistoryWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
-    SettingsWindow, Tokens, actions, app, mask_cmd,
+    SettingsWindow, Tokens, actions, app, gen_cmd, mask_cmd,
 };
 
 const HISTORY_HEIGHT: f32 = 618.0;
@@ -110,12 +110,14 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 12] = [
+    let screens: [(&str, Screen); 14] = [
         ("popup-busca", search_screen),
         ("popup-vazio", empty_screen),
         ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
+        ("popup-chip-vazio", chip_empty_screen),
+        ("popup-chip", chip_screen),
         ("popup-janela", window_screen),
         ("popup-sistema", system_screen),
         ("popup-sistema-armado", armed_screen),
@@ -527,7 +529,10 @@ fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let masks = settings.compiled_masks();
     let entries = settings.mask_entries();
     let query = "limpar 123.456.789-09";
-    popup.set_query(query.into());
+    let (word, rest) = mask_cmd::split_chip(query).ok_or("the mask command has no chip")?;
+    popup.set_command_chip(word.into());
+    popup.set_chip_kind(0);
+    popup.set_query(rest.into());
     popup.set_expanded(true);
     let command = mask_cmd::parse(query).ok_or("the mask command did not parse")?;
     let view = mask_cmd::view(&command, &masks, &[], 0);
@@ -549,6 +554,16 @@ fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     popup_frame(&popup, design)
 }
 
+/// Draws the same numbers every time, so the generator screens do not change between runs.
+struct Fixed(u32);
+
+impl tex_mask::Random for Fixed {
+    fn below(&mut self, n: u32) -> Option<u32> {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Some((self.0 >> 8) % n)
+    }
+}
+
 fn empty_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
@@ -559,6 +574,56 @@ fn empty_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     popup.set_files_count(0);
     popup.set_folders_count(0);
     popup_frame(&popup, design)
+}
+
+fn generator_popup(design: &Design, dark: bool, rest: &str) -> Result<Popup, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    let settings = Settings::default();
+    let generators = settings.compiled_generators(false);
+    let entries = settings.generator_entries(false);
+    let options = settings.generate.options();
+    let query = format!("gerar {rest}");
+    let command = mask_cmd::parse(&query).ok_or("the generator command did not parse")?;
+    popup.set_command_chip("gerar".into());
+    popup.set_chip_kind(2);
+    popup.set_query(rest.into());
+    popup.set_expanded(true);
+    let view = gen_cmd::view(&command, &generators);
+    let mut cache = None;
+    let values = view.request.and_then(|request| {
+        gen_cmd::values(&mut cache, request, &generators, options, &mut Fixed(7))
+    });
+    let card = match (view.request, values.as_deref()) {
+        (Some(request), Some([first, ..])) => Some(MaskCard {
+            input: gen_cmd::input(request, &generators).into(),
+            output: mask_cmd::preview(first, 60).into(),
+            mask: generators
+                .get(request.generator)
+                .map_or_else(String::new, |generator| generator.name.clone())
+                .into(),
+            count: request.amount as i32,
+            generated: true,
+        }),
+        _ => None,
+    };
+    let rows = gen_cmd::rows(&view, card.is_some());
+    let lines: Vec<MaskRow> = rows
+        .iter()
+        .map(|row| crate::gen_line(row, &generators, &entries, options))
+        .collect();
+    let copy = card.is_some();
+    crate::draw_panel(&popup, card, Some(lines), &[], &rows, copy);
+    footer_status(&popup);
+    Ok(popup)
+}
+
+fn chip_empty_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&generator_popup(design, dark, "")?, design)
+}
+
+fn chip_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&generator_popup(design, dark, "cpf 3")?, design)
 }
 
 fn history_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {

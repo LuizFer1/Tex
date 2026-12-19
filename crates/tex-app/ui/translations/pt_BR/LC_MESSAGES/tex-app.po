@@ -348,6 +348,15 @@ msgstr "tex — pesquisa"
 msgid "type to search"
 msgstr "digite para buscar"
 
+msgid "text, or ↓ to pick from the history"
+msgstr "texto, ou ↓ para escolher do histórico"
+
+msgid "mask name and text"
+msgstr "nome da máscara e texto"
+
+msgid "generator name and quantity"
+msgstr "nome do gerador e quantidade"
+
 msgid "search service stopped"
 msgstr "serviço de pesquisa parado"
 
