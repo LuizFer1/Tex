@@ -59,7 +59,7 @@ export component ActionBar inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if root.shown-status != "": Text {
+        if root.context != "" && root.shown-status != "": Text {
             text: "·";
             font-size: Tokens.size-body;
             color: Tokens.muted;
@@ -81,7 +81,7 @@ export component ActionBar inherits Rectangle {
             color: Tokens.ink;
             vertical-alignment: center;
         }
-        if !root.panel-open: KeyList {
+        if !root.panel-open && root.primary-label != "": KeyList {
             keys: root.primary-keys;
         }
         if root.panel-open: Text {

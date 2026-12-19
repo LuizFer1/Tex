@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, Footer, EmptyState, SelectionRing } from "kit/kit.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -9,6 +9,7 @@ export struct ResultRow {
     path: string,
     is-dir: bool,
     is-app: bool,
+    store: bool,
     readable: bool,
     category: int,
     icon: image,
@@ -559,12 +560,10 @@ export component Popup inherits Window {
     // The favorites and suggestions of the empty popup are on the list.
     in property <bool> home;
     in property <int> hour;
-    property <string> mask-hints: root.mask-action == 1 ? @tr("enter copy result · esc close") : root.mask-action == 2 ? @tr("enter choose mask · esc close") : root.mask-action == 3 ? @tr("enter generate again · esc close") : root.mask-action == 4 ? @tr("enter choose generator · esc close") : @tr("esc close");
     property <length> answer-height: (root.has-answer || root.has-mask-card) ? 64px : 0px;
     property <length> banner-height: Tokens.glass && root.home && root.rows.length > 0 ? 98px : 0px;
-    property <bool> selected-readable: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].readable;
+    property <bool> has-selected: root.selected >= 0 && root.selected < root.rows.length && !root.rows[root.selected].header;
     property <bool> selected-suggested: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].suggested;
-    property <string> base-hints: @tr("↑↓ navigate · enter {0} · ctrl enter {1} · ctrl d favorite · esc close", root.enter-reveals ? root.reveal-text : root.open-text, root.enter-reveals ? root.open-text : root.reveal-text);
     in-out property <int> filter: 0;
     in property <bool> show-apps: true;
     in property <bool> show-files: true;
@@ -575,6 +574,17 @@ export component Popup inherits Window {
     out property <length> tab-width: frame.tab-width;
     out property <length> tab-height: frame.tab-height;
     out property <length> content-height: frame.preferred-height;
+    // The Ctrl+K panel: the rows are built by Rust for the selected row.
+    in property <[PanelRow]> panel-rows;
+    in property <string> panel-title;
+    in-out property <bool> panel-open: false;
+    // 0 nothing, 1 app, 2 Store app, 3 file, 4 folder, 5 calculator result, 6 mask, 7 generator.
+    out property <int> context-kind: root.mask-mode ? (root.mask-card.generated || root.mask-action == 3 || root.mask-action == 4 ? 7 : 6) : root.answer-selected ? 5 : !root.has-selected ? 0 : root.rows[root.selected].store ? 2 : root.rows[root.selected].is-app ? 1 : root.rows[root.selected].is-dir ? 4 : 3;
+    property <string> context-text: root.context-kind == 1 ? @tr("App") : root.context-kind == 2 ? @tr("Store") : root.context-kind == 3 ? @tr("File") : root.context-kind == 4 ? @tr("Folder") : root.context-kind == 5 ? @tr("Result") : root.context-kind == 6 ? @tr("Mask") : root.context-kind == 7 ? @tr("Generator") : "";
+    property <bool> has-panel: !root.mask-mode && !root.answer-selected && root.has-selected;
+    property <bool> can-copy-path: root.has-panel && !root.rows[root.selected].store;
+    property <bool> can-admin: root.has-panel && root.rows[root.selected].is-app && !root.rows[root.selected].store;
+    property <string> primary-label: root.mask-mode ? (root.mask-action == 1 ? @tr("Copy") : root.mask-action == 2 || root.mask-action == 4 ? @tr("Choose") : root.mask-action == 3 ? @tr("Generate again") : "") : root.answer-selected ? @tr("Copy") : !root.has-selected ? "" : root.enter-reveals && !root.rows[root.selected].store ? @tr("Show in folder") : @tr("Open");
 
     callback dismissed();
     callback query-edited(string);
@@ -588,13 +598,17 @@ export component Popup inherits Window {
     callback copy-answer();
     callback toggle-favorite(int);
     callback remove-suggestion(int);
+    callback copy-path(int);
+    callback open-admin(int);
+    callback actions-requested();
+    callback panel-filter-edited(string);
+    callback panel-run(int);
 
     property <length> row-height: 36px;
-    property <string> open-text: @tr("open");
-    property <string> reveal-text: @tr("open location");
     property <string> status-text: root.service-unavailable ? @tr("search service stopped") : root.status-indexing != "" ? @tr("indexing {0}", root.status-indexing) : root.status-failed != "" ? @tr("unavailable: {0}", root.status-failed) : root.status-ready-letters != "" ? @tr("{0} · {1} items", root.status-ready-letters, root.status-ready-total) : "";
 
     public function reset() {
+        root.panel-open = false;
         root.query = "";
         root.filter = 0;
         root.expanded = false;
@@ -608,6 +622,41 @@ export component Popup inherits Window {
 
     public function cursor-to(offset: int) {
         input.cursor-to(offset);
+    }
+
+    public function close-panel() {
+        if root.panel-open {
+            root.panel-open = false;
+            input.focus();
+        }
+    }
+
+    // 0 path copied, 1 name copied.
+    public function show-toast(kind: int) {
+        bar.show-toast(kind == 0 ? @tr("Path copied") : @tr("Name copied"));
+    }
+
+    function open-panel() {
+        if root.has-panel && !root.panel-open {
+            root.actions-requested();
+            root.panel-open = true;
+        }
+    }
+
+    changed rows => {
+        root.close-panel();
+    }
+
+    changed selected => {
+        root.close-panel();
+    }
+
+    changed query => {
+        root.close-panel();
+    }
+
+    changed filter => {
+        root.close-panel();
     }
 
     function set-filter(value: int) {
@@ -635,6 +684,13 @@ export component Popup inherits Window {
 
     FocusScope {
         capture-key-pressed(event) => {
+            if root.panel-open {
+                if event.text == Key.Escape {
+                    root.close-panel();
+                    return accept;
+                }
+                return reject;
+            }
             if event.text == Key.Escape {
                 root.dismissed();
                 return accept;
@@ -645,6 +701,10 @@ export component Popup inherits Window {
             }
             if event.text == Key.UpArrow {
                 root.step(-1);
+                return accept;
+            }
+            if event.text == Key.Return && event.modifiers.control && event.modifiers.shift && root.can-admin {
+                root.open-admin(root.selected);
                 return accept;
             }
             if event.text == Key.Return {
@@ -669,6 +729,14 @@ export component Popup inherits Window {
             }
             if (event.text == "d" || event.text == "D") && event.modifiers.control && !root.mask-mode && !root.answer-selected {
                 root.toggle-favorite(root.selected);
+                return accept;
+            }
+            if event.modifiers.control && (event.text == "k" || event.text == "K") {
+                root.open-panel();
+                return accept;
+            }
+            if event.modifiers.control && event.modifiers.shift && !event.modifiers.alt && (event.text == "c" || event.text == "C") && root.can-copy-path {
+                root.copy-path(root.selected);
                 return accept;
             }
             if event.text == "," && event.modifiers.control {
@@ -903,12 +971,34 @@ export component Popup inherits Window {
                     color: Tokens.muted;
                     horizontal-alignment: center;
                 }
+
+                if root.panel-open: ActionPanel {
+                    title: root.panel-title;
+                    rows: root.panel-rows;
+                    filter-edited(text) => {
+                        root.panel-filter-edited(text);
+                    }
+                    run(index) => {
+                        root.close-panel();
+                        root.panel-run(index);
+                    }
+                    dismiss => {
+                        root.close-panel();
+                    }
+                }
             }
 
-            Footer {
-                hints: root.mask-mode ? root.mask-hints : root.answer-selected ? @tr("enter copy result · esc close") : root.selected-suggested ? @tr("{0} · del remove", root.base-hints) : root.selected-readable ? @tr("{0} · shift enter read", root.base-hints) : root.base-hints;
+            bar := ActionBar {
+                context: root.context-text;
                 status: root.status-text;
-                status-color: root.service-unavailable || root.status-failed != "" ? Tokens.warn-text : Tokens.muted;
+                status-kind: root.service-unavailable || root.status-failed != "" ? 1 : 0;
+                primary-label: root.primary-label;
+                primary-keys: ["↵"];
+                has-panel: root.has-panel;
+                panel-open: root.panel-open;
+                actions-clicked => {
+                    root.open-panel();
+                }
             }
         }
     }

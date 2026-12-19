@@ -3,6 +3,7 @@ use tex_index::fold;
 /// An action of the Ctrl+K panel. The ids are stable: `ActionLabels` in the kit indexes its
 /// labels and keys by them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum Action {
     Open,
     Reveal,
@@ -22,6 +23,7 @@ pub enum Action {
     Delete,
 }
 
+#[allow(dead_code)]
 const ALL: [Action; 16] = [
     Action::Open,
     Action::Reveal,
@@ -46,6 +48,7 @@ impl Action {
         self as i32
     }
 
+    #[allow(dead_code)]
     pub fn from_id(id: i32) -> Option<Action> {
         usize::try_from(id)
             .ok()
@@ -55,6 +58,7 @@ impl Action {
 
 /// What the panel needs to know about the selected row of the popup.
 #[derive(Clone, Copy, Debug, Default)]
+#[allow(dead_code)]
 pub struct RowFacts {
     pub is_app: bool,
     pub is_store: bool,
@@ -114,6 +118,7 @@ pub fn popup_actions(row: &RowFacts, enter_reveals: bool) -> Vec<Entry> {
 }
 
 /// The actions of a clipboard history item, in the panel's order.
+#[allow(dead_code)]
 pub fn history_actions(is_text: bool, paste_default: bool) -> Vec<Entry> {
     let mut list = if paste_default {
         vec![entry(Action::Paste, 0), entry(Action::Copy, 0)]

@@ -348,15 +348,6 @@ msgstr "tex — pesquisa"
 msgid "type to search"
 msgstr "digite para buscar"
 
-msgid "open"
-msgstr "abrir"
-
-msgid "open location"
-msgstr "abrir local"
-
-msgid "↑↓ navigate · enter {0} · ctrl enter {1} · ctrl d favorite · esc close"
-msgstr "↑↓ navegar · enter {0} · ctrl enter {1} · ctrl d favoritar · esc fechar"
-
 msgid "search service stopped"
 msgstr "serviço de pesquisa parado"
 
@@ -458,9 +449,6 @@ msgstr "copiar"
 
 msgid "copy and paste"
 msgstr "copiar e colar"
-
-msgid "enter copy result · esc close"
-msgstr "enter copiar resultado · esc fechar"
 
 msgid "enter {0} · ctrl enter {1} · del delete"
 msgstr "enter {0} · ctrl enter {1} · del excluir"
@@ -783,12 +771,6 @@ msgstr "indexando linhas…"
 msgid "lines: {0} · {1}"
 msgstr "linhas: {0} · {1}"
 
-msgid "{0} · shift enter read"
-msgstr "{0} · shift enter ler"
-
-msgid "{0} · del remove"
-msgstr "{0} · del remover"
-
 msgid "This file is too large to edit in Tex (more than {0} KB)."
 msgstr "Este arquivo é grande demais para editar no Tex (mais de {0} KB)."
 
@@ -993,12 +975,6 @@ msgstr "ocorrências"
 msgid "nothing to work on"
 msgstr "nada para trabalhar"
 
-msgid "enter choose mask · esc close"
-msgstr "enter escolher máscara · esc fechar"
-
-msgid "esc close"
-msgstr "esc fechar"
-
 msgid "Generators"
 msgstr "Geradores"
 
@@ -1007,12 +983,6 @@ msgstr "{0} valores"
 
 msgid "Generate again"
 msgstr "Gerar outro"
-
-msgid "enter generate again · esc close"
-msgstr "enter gerar outro · esc fechar"
-
-msgid "enter choose generator · esc close"
-msgstr "enter escolher gerador · esc fechar"
 
 msgid "Options"
 msgstr "Opções"
@@ -1253,3 +1223,15 @@ msgstr "Resultado"
 
 msgid "Path copied"
 msgstr "Caminho copiado"
+
+msgid "Store"
+msgstr "Loja"
+
+msgid "Generator"
+msgstr "Gerador"
+
+msgid "Choose"
+msgstr "Escolher"
+
+msgid "Name copied"
+msgstr "Nome copiado"

@@ -1,6 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[allow(dead_code)]
 mod actions;
 mod app;
 mod clipboard_client;
@@ -57,9 +56,9 @@ use tex_ipc::{Filter, VolumeState, VolumeStatus};
 use tex_mask::{Builtin, GenSource};
 use tex_platform::{
     ClipboardWatcher, IconPixels, LocalTime, SingleInstance, catch_windows_key, foreground_window,
-    local_time, lock_foreground, open_path, paste_into, pick_file, pick_folder, primary_work_area,
-    restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window, take_foreground,
-    work_area_under_cursor, write_image, write_text,
+    local_time, lock_foreground, open_path, open_path_as_admin, paste_into, pick_file, pick_folder,
+    primary_work_area, restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window,
+    take_foreground, work_area_under_cursor, write_image, write_text,
 };
 
 use crate::app::{AppState, HotkeyError, with_app};
@@ -101,6 +100,16 @@ thread_local! {
     static HISTORY: RefCell<Option<HistoryState>> = const { RefCell::new(None) };
     static ONBOARDING: RefCell<Option<Onboarding>> = const { RefCell::new(None) };
     static UPDATES: RefCell<Option<Updates>> = const { RefCell::new(None) };
+    static PANEL: RefCell<PanelState> = RefCell::new(PanelState::default());
+}
+
+/// The Ctrl+K panel of the popup: all the actions of the selected row and the ones the filter
+/// leaves visible, in the order the panel shows them.
+#[derive(Default)]
+struct PanelState {
+    entries: Vec<actions::Entry>,
+    visible: Vec<usize>,
+    swapped: bool,
 }
 
 static STORE: OnceLock<StoreClient> = OnceLock::new();
@@ -624,17 +633,49 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         let windows = windows.clone();
         move |index| {
-            let Some(popup) = popup.upgrade() else {
-                return;
-            };
-            let Some(row) = usize::try_from(index)
-                .ok()
-                .and_then(|index| popup.get_rows().row_data(index))
-            else {
-                return;
-            };
-            if row.readable {
-                reader_client::open(&windows, std::path::Path::new(row.path.as_str()));
+            if let Some(popup) = popup.upgrade() {
+                read_row(&popup, &windows, index);
+            }
+        }
+    });
+    popup.on_copy_path({
+        let popup = popup.as_weak();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                copy_path(&popup, index);
+            }
+        }
+    });
+    popup.on_open_admin({
+        let popup = popup.as_weak();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                open_as_admin(&popup, index);
+            }
+        }
+    });
+    popup.on_actions_requested({
+        let popup = popup.as_weak();
+        move || {
+            if let Some(popup) = popup.upgrade() {
+                open_actions(&popup);
+            }
+        }
+    });
+    popup.on_panel_filter_edited({
+        let popup = popup.as_weak();
+        move |text| {
+            if let Some(popup) = popup.upgrade() {
+                filter_actions(&popup, &text);
+            }
+        }
+    });
+    popup.on_panel_run({
+        let popup = popup.as_weak();
+        let windows = windows.clone();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                run_action(&popup, &windows, index);
             }
         }
     });
@@ -2089,6 +2130,7 @@ fn hide_popup(popup: &Popup) {
         with_app(|app| app.closed_at = Some(Instant::now()));
     }
     leave_mask(popup);
+    popup.invoke_close_panel();
     lock_foreground(false);
     let _ = popup.hide();
 }
@@ -2979,6 +3021,7 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
                 path: path.as_str().into(),
                 is_dir: *is_dir,
                 is_app: *is_app,
+                store: store::is_store_path(path),
                 readable: readable(name, *is_dir, *is_app, viewer_exts),
                 file_icon: file_icon(name).index(),
                 favorite: with_app(|app| app.favorites.contains(path)),
@@ -3006,6 +3049,12 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
 /// Opens the row, or shows it in its folder. `alternate` (Ctrl+Enter) does the action the
 /// Enter key setting does not.
 fn activate(popup: &Popup, index: i32, alternate: bool) {
+    let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
+    open_row(popup, index, alternate != reveal_by_default);
+}
+
+/// Opens the row, or shows it in its folder when `reveal` (a Store app always opens).
+fn open_row(popup: &Popup, index: i32, reveal: bool) {
     let Some(row) = usize::try_from(index)
         .ok()
         .and_then(|index| popup.get_rows().row_data(index))
@@ -3015,8 +3064,7 @@ fn activate(popup: &Popup, index: i32, alternate: bool) {
     if row.header {
         return;
     }
-    let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
-    let reveal = alternate != reveal_by_default && !store::is_store_path(&row.path);
+    let reveal = reveal && !store::is_store_path(&row.path);
     let opened = if reveal {
         reveal_in_folder(&row.path)
     } else {
@@ -3032,6 +3080,160 @@ fn activate(popup: &Popup, index: i32, alternate: bool) {
             });
         }
         hide_popup(popup);
+    }
+}
+
+/// The selected popup row, when it is an item.
+fn row_at_index(popup: &Popup, index: i32) -> Option<ResultRow> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| popup.get_rows().row_data(index))
+        .filter(|row| !row.header)
+}
+
+fn read_row(popup: &Popup, windows: &Windows, index: i32) {
+    if let Some(row) = row_at_index(popup, index).filter(|row| row.readable) {
+        reader_client::open(windows, std::path::Path::new(row.path.as_str()));
+    }
+}
+
+/// Ctrl+Shift+C or the panel: copies the full path and keeps the popup open.
+fn copy_path(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index).filter(|row| !row.store) else {
+        return;
+    };
+    if write_text(&row.path).is_ok() {
+        popup.invoke_show_toast(0);
+    }
+}
+
+/// The panel's "Copy name": the file name with its extension, or the title when the path has none.
+fn copy_name(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index).filter(|row| !row.store) else {
+        return;
+    };
+    let name = std::path::Path::new(row.path.as_str())
+        .file_name()
+        .map_or_else(
+            || row.title.to_string(),
+            |name| name.to_string_lossy().into(),
+        );
+    if write_text(&name).is_ok() {
+        popup.invoke_show_toast(1);
+    }
+}
+
+/// Ctrl+Shift+Enter or the panel: runs an app with the administrator prompt. The popup closes
+/// first, because the prompt blocks until the user answers; a refused prompt is not an error.
+fn open_as_admin(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index).filter(|row| row.is_app && !row.store) else {
+        return;
+    };
+    hide_popup(popup);
+    if open_path_as_admin(&row.path) {
+        with_app(|app| {
+            if app.settings.search.suggestions {
+                app.usage.record(&row.path, usage::now());
+                app.save_usage();
+            }
+        });
+    }
+}
+
+/// Builds the panel rows of `entries` at the positions in `visible`, with the labels and keys the
+/// kit's `ActionLabels` holds. `swapped` tells that the second action of a pair is on Enter.
+fn panel_rows(
+    popup: &Popup,
+    entries: &[actions::Entry],
+    visible: &[usize],
+    swapped: bool,
+) -> ModelRc<PanelRow> {
+    let table = popup.global::<ActionLabels>();
+    let labels = table.get_labels();
+    let mut previous = None;
+    let rows: Vec<PanelRow> = visible
+        .iter()
+        .filter_map(|&position| entries.get(position))
+        .map(|entry| {
+            let id = entry.action.id();
+            let row = PanelRow {
+                label: usize::try_from(id)
+                    .ok()
+                    .and_then(|index| labels.row_data(index))
+                    .unwrap_or_default(),
+                keys: table.invoke_keys(id, swapped),
+                separator_before: previous.is_some_and(|group| group != entry.group),
+            };
+            previous = Some(entry.group);
+            row
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// Ctrl+K or the "Actions" button: lists what the selected row can do.
+fn open_actions(popup: &Popup) {
+    let Some(row) = row_at_index(popup, popup.get_selected()) else {
+        return;
+    };
+    let facts = actions::RowFacts {
+        is_app: row.is_app,
+        is_store: row.store,
+        is_dir: row.is_dir,
+        readable: row.readable,
+        favorite: row.favorite,
+        suggested: row.suggested,
+        ..Default::default()
+    };
+    let reveal_first = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
+    let entries = actions::popup_actions(&facts, reveal_first);
+    let swapped = reveal_first && !row.store;
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped));
+    popup.set_panel_title(row.title);
+    PANEL.with_borrow_mut(|panel| {
+        *panel = PanelState {
+            entries,
+            visible,
+            swapped,
+        };
+    });
+}
+
+/// The panel's search field changed: keeps the actions whose label has every word.
+fn filter_actions(popup: &Popup, text: &str) {
+    let labels: Vec<String> = popup
+        .global::<ActionLabels>()
+        .get_labels()
+        .iter()
+        .map(|label| label.to_string())
+        .collect();
+    let (entries, swapped) = PANEL.with_borrow(|panel| (panel.entries.clone(), panel.swapped));
+    let visible = actions::filter(&entries, &labels, text);
+    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped));
+    PANEL.with_borrow_mut(|panel| panel.visible = visible);
+}
+
+/// Enter or a click on a panel row: does what the shortcut of that action does.
+fn run_action(popup: &Popup, windows: &Windows, index: i32) {
+    let action = PANEL.with_borrow(|panel| {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| panel.visible.get(index))
+            .and_then(|&position| panel.entries.get(position))
+            .map(|entry| entry.action)
+    });
+    let selected = popup.get_selected();
+    match action {
+        Some(actions::Action::Open) => open_row(popup, selected, false),
+        Some(actions::Action::Reveal) => open_row(popup, selected, true),
+        Some(actions::Action::OpenAsAdmin) => open_as_admin(popup, selected),
+        Some(actions::Action::Read) => read_row(popup, windows, selected),
+        Some(actions::Action::CopyPath) => copy_path(popup, selected),
+        Some(actions::Action::CopyName) => copy_name(popup, selected),
+        Some(actions::Action::ToggleFavorite) => toggle_favorite(popup, selected),
+        Some(actions::Action::RemoveSuggestion) => remove_suggestion(popup, selected),
+        _ => {}
     }
 }
 

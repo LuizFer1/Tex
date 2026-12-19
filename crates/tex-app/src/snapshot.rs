@@ -10,7 +10,7 @@ use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tex_clipboard::{Rgba, encode_png};
 use tex_platform::LocalTime;
 
@@ -23,7 +23,7 @@ use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
     Artwork, HistoryRow, HistoryWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
-    SettingsWindow, Tokens, app, mask_cmd,
+    SettingsWindow, Tokens, actions, app, mask_cmd,
 };
 
 const HISTORY_HEIGHT: f32 = 618.0;
@@ -108,8 +108,9 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 6] = [
+    let screens: [(&str, Screen); 7] = [
         ("popup-busca", search_screen),
+        ("popup-acoes", actions_screen),
         ("popup-inicio", home_screen),
         ("popup-mascara", mask_screen),
         ("historico", history_screen),
@@ -306,7 +307,7 @@ fn footer_status(popup: &Popup) {
     popup.set_status_ready_total("1.482.903".into());
 }
 
-fn search_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+fn search_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let popup = Popup::new()?;
     themed!(popup, design, dark);
     let documents = "C:\\Users\\ana\\Documents";
@@ -341,6 +342,31 @@ fn search_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     popup.set_rows(result_model(&rows, &[favorite.as_str()], &[]));
     popup.set_selected(items[1] as i32);
     footer_status(&popup);
+    Ok(popup)
+}
+
+fn search_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&search_popup(design, dark)?, design)
+}
+
+fn actions_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = search_popup(design, dark)?;
+    let row = popup
+        .get_rows()
+        .row_data(popup.get_selected() as usize)
+        .unwrap_or_default();
+    let facts = actions::RowFacts {
+        is_app: row.is_app,
+        is_dir: row.is_dir,
+        readable: row.readable,
+        ..Default::default()
+    };
+    let entries = actions::popup_actions(&facts, false);
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    popup.set_panel_rows(crate::panel_rows(&popup, &entries, &visible, false));
+    popup.set_panel_title(row.title);
+    slint::platform::update_timers_and_animations();
+    popup.set_panel_open(true);
     popup_frame(&popup, design)
 }
 
