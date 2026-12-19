@@ -12,6 +12,7 @@ mod icons;
 mod image_cache;
 mod mask_cmd;
 mod mask_settings;
+mod meta_client;
 mod onboarding;
 mod placement;
 mod random;
@@ -69,12 +70,13 @@ use crate::clipboard_client::{
 use crate::favorites::{Favorite, Favorites};
 use crate::history::{HistoryList, day_starts_through, size_parts, when_parts};
 use crate::icons::{IconCache, IconLoader, IconState};
+use crate::meta_client::{CACHE_SIZE as META_CACHE_SIZE, MetaCache, MetaLoader, wants_meta};
 use crate::onboarding::{Onboarding, Outcome};
 use crate::random::OsRandom;
 use crate::results::{
-    Row, Selection, build_rows, file_icon, group_digits, header_counts, home_rows, nearest_item,
-    readable, ready_summary, short_path, status_parts, step_selection, step_with_answer,
-    suggested_flags, wants_icon, with_favorites,
+    Row, Selection, age, build_rows, file_icon, group_digits, header_counts, home_rows,
+    nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
+    step_with_answer, suggested_flags, wants_icon, with_favorites,
 };
 use crate::search_client::{Command, Event, Latest, SearchClient};
 use crate::settings::{
@@ -97,6 +99,7 @@ const SUGGESTIONS: usize = 5;
 
 thread_local! {
     static ICONS: RefCell<IconCache<Image>> = RefCell::new(IconCache::new(ICON_CACHE_SIZE));
+    static META: RefCell<MetaCache> = RefCell::new(MetaCache::new(META_CACHE_SIZE));
     static HISTORY: RefCell<Option<HistoryState>> = const { RefCell::new(None) };
     static ONBOARDING: RefCell<Option<Onboarding>> = const { RefCell::new(None) };
     static UPDATES: RefCell<Option<Updates>> = const { RefCell::new(None) };
@@ -114,6 +117,7 @@ struct PanelState {
 
 static STORE: OnceLock<StoreClient> = OnceLock::new();
 static ICON_LOADER: OnceLock<IconLoader> = OnceLock::new();
+static META_LOADER: OnceLock<MetaLoader> = OnceLock::new();
 
 fn icon_loader() -> &'static IconLoader {
     ICON_LOADER.get().expect("icon loader started")
@@ -276,6 +280,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         let popup = popup.as_weak();
         move |path, pixels| {
             let _ = popup.upgrade_in_event_loop(move |popup| icon_loaded(&popup, path, pixels));
+        }
+    }));
+    let _ = META_LOADER.set(MetaLoader::start({
+        let popup = popup.as_weak();
+        move |generation, answers| {
+            let _ =
+                popup.upgrade_in_event_loop(move |popup| meta_loaded(&popup, generation, answers));
         }
     }));
     store();
@@ -2173,6 +2184,11 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         popup.set_has_answer(false);
         popup.set_answer_selected(false);
         leave_mask(&popup);
+    }
+    META.with_borrow_mut(MetaCache::clear);
+    if keep {
+        request_visible_meta(&popup);
+    } else {
         show_home(&popup);
     }
     popup.set_status_indexing("".into());
@@ -2378,12 +2394,85 @@ fn show_home(popup: &Popup) {
 /// The popup's rows for `rows`, with their icons asked for and their favorite flags set.
 fn result_model(rows: &[Row]) -> ModelRc<ResultRow> {
     let viewer_exts = reader_client::viewer_extensions();
-    let model: Vec<ResultRow> = rows
+    let mut model: Vec<ResultRow> = rows
         .iter()
         .zip(header_counts(rows))
         .map(|(row, count)| to_result_row(row, count, &viewer_exts))
         .collect();
+    let now = now_ms();
+    let (generation, wanted) = META.with_borrow_mut(|cache| {
+        for row in model.iter_mut().filter(|row| row_wants_meta(row)) {
+            if let Some(Some(modified)) = cache.get(&row.path) {
+                (row.age_kind, row.age_value) = age(now, modified, local_time);
+            }
+        }
+        let paths = model
+            .iter()
+            .filter(|row| row_wants_meta(row))
+            .map(|row| row.path.as_str());
+        (cache.generation(), cache.wanted(paths))
+    });
+    request_meta(generation, wanted);
     ModelRc::new(VecModel::from(model))
+}
+
+fn row_wants_meta(row: &ResultRow) -> bool {
+    !row.header && wants_meta(&row.path, row.is_app)
+}
+
+fn request_meta(generation: u64, paths: Vec<String>) {
+    if !paths.is_empty()
+        && let Some(loader) = META_LOADER.get()
+    {
+        loader.request(generation, paths);
+    }
+}
+
+/// Asks for the dates of the rows already on screen that have none yet.
+fn request_visible_meta(popup: &Popup) {
+    let rows = popup.get_rows();
+    let paths: Vec<String> = (0..rows.row_count())
+        .filter_map(|index| rows.row_data(index))
+        .filter(row_wants_meta)
+        .map(|row| row.path.to_string())
+        .collect();
+    let (generation, wanted) = META.with_borrow_mut(|cache| {
+        (
+            cache.generation(),
+            cache.wanted(paths.iter().map(String::as_str)),
+        )
+    });
+    request_meta(generation, wanted);
+}
+
+/// Stores the dates read for the current popup opening and puts them on the visible rows,
+/// leaving the rest of the list as it is.
+fn meta_loaded(popup: &Popup, generation: u64, answers: Vec<(String, Option<i64>)>) {
+    let now = now_ms();
+    let kept: Vec<(String, i64)> = META.with_borrow_mut(|cache| {
+        answers
+            .into_iter()
+            .filter_map(|(path, modified)| {
+                cache
+                    .insert(generation, path.clone(), modified)
+                    .then_some(modified.map(|modified| (path, modified)))
+                    .flatten()
+            })
+            .collect()
+    });
+    if kept.is_empty() {
+        return;
+    }
+    let rows = popup.get_rows();
+    for index in 0..rows.row_count() {
+        let Some(mut row) = rows.row_data(index).filter(row_wants_meta) else {
+            continue;
+        };
+        if let Some((_, modified)) = kept.iter().find(|(path, _)| *path == row.path.as_str()) {
+            (row.age_kind, row.age_value) = age(now, *modified, local_time);
+            rows.set_row_data(index, row);
+        }
+    }
 }
 
 /// Ctrl+D or the star on a row: adds the row to the favorites or removes it. With no query the home

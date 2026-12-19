@@ -361,7 +361,6 @@ pub fn short_path(folder: &str) -> String {
 /// How long ago a file changed, as `(kind, value)` for Slint to write: 0 unknown, 1 now,
 /// 2 minutes, 3 hours, 4 yesterday, 5 days, 6 same year (`month * 100 + day`), 7 older
 /// (`year * 100 + month`). A time in the future counts as now.
-#[allow(dead_code)]
 pub fn age(now_ms: i64, modified_ms: i64, local: fn(i64) -> LocalTime) -> (i32, i32) {
     let elapsed = now_ms.saturating_sub(modified_ms);
     if elapsed < 60_000 {
