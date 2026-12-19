@@ -486,7 +486,7 @@ export component OnboardingWindow inherits Window {
                         width: parent.width * root.progress;
                         height: parent.height;
                         background: Tokens.action;
-                        animate width { duration: 200ms; }
+                        animate width { duration: Tokens.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
                     }
                 }
 

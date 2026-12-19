@@ -34,6 +34,8 @@ export component SettingsWindow inherits Window {
 
     in-out property <int> language;
     in-out property <int> theme;
+    // 0 automatic, 1 on, 2 off
+    in-out property <int> animations;
     // 0 classic, 1 glass
     in-out property <int> design;
     in property <DesignPreview> classic-preview;
@@ -650,11 +652,23 @@ export component SettingsWindow inherits Window {
                                     }
                                     SettingRow {
                                         label: @tr("Theme");
-                                        separator: false;
                                         Segmented {
                                             label: @tr("Theme");
                                             options: [@tr("System"), @tr("Light"), @tr("Dark")];
                                             current-index <=> root.theme;
+                                            selected => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Animations");
+                                        description: @tr("Automatic follows \"Show animations in Windows\".");
+                                        separator: false;
+                                        Segmented {
+                                            label: @tr("Animations");
+                                            options: [@tr("Automatic"), @tr("On"), @tr("Off")];
+                                            current-index <=> root.animations;
                                             selected => {
                                                 root.edited();
                                             }

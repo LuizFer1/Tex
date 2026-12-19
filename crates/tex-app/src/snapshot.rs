@@ -31,6 +31,8 @@ use crate::{
 const HISTORY_HEIGHT: f32 = 560.0;
 const SETTINGS_WIDTH: f32 = 740.0;
 const SETTINGS_HEIGHT: f32 = 690.0;
+/// The snapshots draw with the animations off so the images do not depend on timing.
+const NO_MOTION: [u32; 2] = [0, 0];
 const ROUNDS: usize = 4;
 const ROUND_WAIT: Duration = Duration::from_millis(100);
 
@@ -197,6 +199,7 @@ macro_rules! themed {
             &$ui.global::<Artwork>(),
             $design,
             $dark,
+            NO_MOTION,
         );
     }};
 }
@@ -850,6 +853,7 @@ fn hud_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
         &hud.global::<Artwork>(),
         design,
         dark,
+        NO_MOTION,
     );
     render(&hud, || (hud.get_pill_width(), 36.0), None)
 }

@@ -129,5 +129,6 @@ fn apply_theme(hud: &HudWindow) {
         &hud.global::<Artwork>(),
         crate::active_design(),
         scheme == ColorScheme::Dark,
+        crate::active_motion(),
     );
 }

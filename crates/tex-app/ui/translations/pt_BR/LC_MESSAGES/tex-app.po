@@ -285,6 +285,21 @@ msgstr "Esse atalho já é usado por outro programa e não está ativo. Escolha 
 msgid "Theme"
 msgstr "Tema"
 
+msgid "Animations"
+msgstr "Animações"
+
+msgid "Automatic follows \"Show animations in Windows\"."
+msgstr "Automático segue \"Mostrar animações no Windows\"."
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "On"
+msgstr "Ligadas"
+
+msgid "Off"
+msgstr "Desligadas"
+
 msgid "Look"
 msgstr "Visual"
 

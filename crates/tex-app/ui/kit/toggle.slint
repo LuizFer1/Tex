@@ -35,7 +35,7 @@ export component Toggle inherits Rectangle {
         height: 13px;
         border-radius: 1px;
         background: root.checked ? Tokens.on-action : Tokens.control-off;
-        animate x { duration: 120ms; }
+        animate x { duration: Tokens.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
     }
 
     TouchArea {

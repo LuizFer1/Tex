@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::settings::Animations;
+
 /// A visual design: colors for both themes, shapes, type and artwork. The `.slint` files
 /// only read the `Tokens` global, so adding a design never touches them.
 #[derive(Debug)]
@@ -11,6 +13,7 @@ pub struct Design {
     pub shape: Shape,
     pub typography: Typography,
     pub art: Art,
+    pub motion: Motion,
 }
 
 /// A color with alpha written as `0xRRGGBBAA`.
@@ -118,6 +121,14 @@ pub struct Typography {
     pub size_badge: f32,
     pub weight_search: i32,
     pub weight_result: i32,
+}
+
+/// The two animation durations in milliseconds: `fast_ms` for the popup's entrance, the
+/// selection and colors, `base_ms` for panels, tabs and toasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Motion {
+    pub fast_ms: u32,
+    pub base_ms: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +299,10 @@ pub const MASCOT: Design = Design {
         weight_result: 400,
     },
     art: Art::Mascot,
+    motion: Motion {
+        fast_ms: 80,
+        base_ms: 120,
+    },
 };
 
 pub const GLASS: Design = Design {
@@ -358,6 +373,10 @@ pub const GLASS: Design = Design {
         ..MASCOT.typography
     },
     art: Art::Mascot,
+    motion: Motion {
+        fast_ms: 80,
+        base_ms: 120,
+    },
 };
 
 pub const DESIGNS: &[&Design] = &[&MASCOT, &GLASS];
@@ -403,6 +422,21 @@ impl Design {
 
 pub fn colors(design: &Design, dark: bool) -> &Colors {
     if dark { &design.dark } else { &design.light }
+}
+
+/// The `[fast, base]` durations in milliseconds a window gets: zero when the user turned the
+/// animations off, or left them on automatic while Windows has them off (`system_on`).
+pub fn motion_ms(design: &Design, animations: Animations, system_on: bool) -> [u32; 2] {
+    let on = match animations {
+        Animations::Auto => system_on,
+        Animations::On => true,
+        Animations::Off => false,
+    };
+    if on {
+        [design.motion.fast_ms, design.motion.base_ms]
+    } else {
+        [0, 0]
+    }
 }
 
 #[cfg(test)]
@@ -512,5 +546,30 @@ mod tests {
         assert_eq!(light.paper, 0xFFFAEC);
         assert_eq!(dark.paper, 0x1F1A14);
         assert_eq!(light.action, dark.action);
+    }
+
+    #[test]
+    fn both_designs_share_the_motion_durations() {
+        for design in DESIGNS {
+            assert_eq!(
+                design.motion,
+                Motion {
+                    fast_ms: 80,
+                    base_ms: 120
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn motion_follows_the_choice_and_the_system() {
+        for design in DESIGNS {
+            assert_eq!(motion_ms(design, Animations::Auto, true), [80, 120]);
+            assert_eq!(motion_ms(design, Animations::Auto, false), [0, 0]);
+            assert_eq!(motion_ms(design, Animations::On, false), [80, 120]);
+            assert_eq!(motion_ms(design, Animations::On, true), [80, 120]);
+            assert_eq!(motion_ms(design, Animations::Off, true), [0, 0]);
+            assert_eq!(motion_ms(design, Animations::Off, false), [0, 0]);
+        }
     }
 }

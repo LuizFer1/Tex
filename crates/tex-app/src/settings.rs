@@ -39,6 +39,7 @@ pub struct General {
     pub language: Language,
     pub theme: Theme,
     pub design: DesignChoice,
+    pub animations: Animations,
     pub hotkey: String,
     pub windows_key: bool,
     pub start_with_windows: bool,
@@ -125,6 +126,16 @@ pub enum Theme {
     Dark,
 }
 
+/// Whether the interface animates: `Auto` follows "Show animations in Windows".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Animations {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PopupMonitor {
@@ -162,6 +173,7 @@ impl Default for General {
             language: Language::System,
             theme: Theme::Light,
             design: DesignChoice::Classic,
+            animations: Animations::Auto,
             hotkey: DEFAULT_HOTKEY.into(),
             windows_key: true,
             start_with_windows: true,
@@ -312,6 +324,7 @@ impl Settings {
                 language: field(general, "language").unwrap_or(g.language),
                 theme: field(general, "theme").unwrap_or(g.theme),
                 design: field(general, "design").unwrap_or(g.design),
+                animations: field(general, "animations").unwrap_or(g.animations),
                 hotkey: field(general, "hotkey").unwrap_or(g.hotkey),
                 windows_key: field(general, "windows_key").unwrap_or(g.windows_key),
                 start_with_windows: field(general, "start_with_windows")
@@ -638,6 +651,31 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animations_default_to_auto_and_bad_values_fall_back() {
+        assert_eq!(Settings::default().general.animations, Animations::Auto);
+        let absent = Settings::from_toml("[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(absent.general.animations, Animations::Auto);
+        let on = Settings::from_toml("[general]\nanimations = \"on\"\n").unwrap();
+        assert_eq!(on.general.animations, Animations::On);
+        let off = Settings::from_toml("[general]\nanimations = \"off\"\n").unwrap();
+        assert_eq!(off.general.animations, Animations::Off);
+        let bad = Settings::from_toml("[general]\nanimations = \"sometimes\"\ntheme = \"dark\"\n")
+            .unwrap();
+        assert_eq!(bad.general.animations, Animations::Auto);
+        assert_eq!(bad.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn saving_another_setting_keeps_the_animations_choice() {
+        let mut settings = Settings::from_toml("[general]\nanimations = \"off\"\n").unwrap();
+        settings.general.theme = Theme::Dark;
+        let text = settings.to_toml();
+        assert!(text.contains("animations = \"off\""));
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.general.animations, Animations::Off);
+    }
 
     #[test]
     fn the_design_defaults_to_classic_and_reads_glass() {

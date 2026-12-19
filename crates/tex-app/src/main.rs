@@ -88,7 +88,7 @@ use crate::results::{
 };
 use crate::search_client::{Command, Event, Latest, SearchClient};
 use crate::settings::{
-    CLEANUP_DAYS, Cleanup, EnterAction, ITEM_SIZES_MB, KeepSearch, Language, OnPick,
+    Animations, CLEANUP_DAYS, Cleanup, EnterAction, ITEM_SIZES_MB, KeepSearch, Language, OnPick,
     PASSWORD_LENGTHS, PopupMonitor, STORAGE_LIMITS_MB, Settings, Theme, settings_path,
 };
 use crate::shortcut::Shortcut;
@@ -1346,7 +1346,10 @@ fn apply_settings(
     if new.general.language != old.general.language {
         app::apply_language(new.general.language);
     }
-    if new.general.theme != old.general.theme || new.general.design != old.general.design {
+    if new.general.theme != old.general.theme
+        || new.general.design != old.general.design
+        || new.general.animations != old.general.animations
+    {
         apply_theme(windows);
     }
     if new.general.design != old.general.design {
@@ -1425,7 +1428,14 @@ fn rgba(value: theme::Rgba) -> slint::Color {
 }
 
 /// Copies a design into one window's `Tokens` (each window has its own copy of the global).
-fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dark: bool) {
+/// `motion` is the `[fast, base]` animation durations in milliseconds, see `theme::motion_ms`.
+fn apply_design(
+    tokens: &Tokens<'_>,
+    artwork: &Artwork<'_>,
+    design: &Design,
+    dark: bool,
+    motion: [u32; 2],
+) {
     let c = theme::colors(design, dark);
     tokens.set_action(rgb(c.action));
     tokens.set_action_strong(rgb(c.action_strong));
@@ -1487,6 +1497,8 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_tab_top(rgb(c.tab_top));
     tokens.set_tab_bottom(rgb(c.tab_bottom));
     tokens.set_glass(design.glass);
+    tokens.set_motion_fast(i64::from(motion[0]));
+    tokens.set_motion(i64::from(motion[1]));
     let shadow = rgb(c.shadow);
     tokens.set_shadow(slint::Color::from_argb_u8(
         46,
@@ -1556,6 +1568,24 @@ fn active_design() -> &'static Design {
     theme::design(with_app(|app| app.settings.general.design).id())
 }
 
+/// The animation durations the windows use now: the choice in Settings, and Windows' own
+/// setting while the choice is automatic.
+fn active_motion() -> [u32; 2] {
+    with_app(|app| {
+        theme::motion_ms(
+            theme::design(app.settings.general.design.id()),
+            app.settings.general.animations,
+            app.system_animations,
+        )
+    })
+}
+
+/// Reads "Show animations in Windows" again; the next `apply_theme` uses it.
+fn refresh_system_animations() {
+    let on = tex_platform::system_animations();
+    with_app(|app| app.system_animations = on);
+}
+
 /// Gives Settings the colors of each design in the current theme for its two thumbnails.
 fn fill_design_previews(window: &SettingsWindow, dark: bool) {
     let preview = |design: &Design| {
@@ -1605,6 +1635,7 @@ fn apply_theme(windows: &Windows) {
     }));
     let dark = scheme == ColorScheme::Dark;
     let design = active_design();
+    let motion = active_motion();
     if let Some(popup) = windows.popup.upgrade() {
         popup.set_scheme(scheme);
         apply_design(
@@ -1612,6 +1643,7 @@ fn apply_theme(windows: &Windows) {
             &popup.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(about) = windows.about.upgrade() {
@@ -1621,6 +1653,7 @@ fn apply_theme(windows: &Windows) {
             &about.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(settings) = windows.settings.upgrade() {
@@ -1630,6 +1663,7 @@ fn apply_theme(windows: &Windows) {
             &settings.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
         fill_design_previews(&settings, dark);
     }
@@ -1640,6 +1674,7 @@ fn apply_theme(windows: &Windows) {
             &history.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(onboarding) = windows.onboarding.upgrade() {
@@ -1648,6 +1683,7 @@ fn apply_theme(windows: &Windows) {
             &onboarding.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     reader_client::each(|reader| {
@@ -1657,6 +1693,7 @@ fn apply_theme(windows: &Windows) {
             &reader.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     });
 }
@@ -1694,6 +1731,11 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_design(match general.design {
         DesignChoice::Classic => 0,
         DesignChoice::Glass => 1,
+    });
+    window.set_animations(match general.animations {
+        Animations::Auto => 0,
+        Animations::On => 1,
+        Animations::Off => 2,
     });
     window.set_hotkey_text(app.shortcut().display().into());
     window.set_hotkey_keys(keys_model(&app.shortcut()));
@@ -1823,6 +1865,11 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
         1 => DesignChoice::Glass,
         _ => DesignChoice::Classic,
     };
+    general.animations = match window.get_animations() {
+        1 => Animations::On,
+        2 => Animations::Off,
+        _ => Animations::Auto,
+    };
     general.windows_key = window.get_windows_key();
     general.start_with_windows = window.get_start_with_windows();
     general.auto_update = window.get_auto_update();
@@ -1898,6 +1945,7 @@ fn show_settings(windows: &Windows, client: &SearchClient, tab: Option<i32>) {
     let Some(window) = windows.settings.upgrade() else {
         return;
     };
+    refresh_system_animations();
     apply_theme(windows);
     with_app(|app| fill_settings(&window, app));
     show_update_status(windows, &with_updates(|updates| updates.status.clone()));
@@ -2203,6 +2251,7 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         return;
     };
     let seed = with_app(|app| app.mask_seed.take());
+    refresh_system_animations();
     apply_theme(windows);
     let (keep, monitor) = with_app(|app| {
         let keep = std::mem::take(&mut app.reopen_keeps)
@@ -4109,6 +4158,7 @@ fn show_history(windows: &Windows) {
         return;
     };
     let target = foreground_window();
+    refresh_system_animations();
     apply_theme(windows);
     let (monitor, paused, paste) = with_app(|app| {
         app.paste_target = target;

@@ -42,6 +42,8 @@ pub struct AppState {
     /// Set when a system command failed, so the popup comes back with the same query.
     pub reopen_keeps: bool,
     pub theme_preview: Option<Theme>,
+    /// Whether Windows has its animations on, read each time a window opens.
+    pub system_animations: bool,
     pub mask_mode: bool,
     pub mask_clips: Vec<String>,
     pub mask_chosen: usize,
@@ -112,6 +114,7 @@ impl AppState {
             hibernate: false,
             reopen_keeps: false,
             theme_preview: None,
+            system_animations: tex_platform::system_animations(),
             mask_mode: false,
             mask_clips: Vec::new(),
             mask_chosen: 0,

@@ -4,8 +4,8 @@ mod windows;
 pub use windows::{
     LocalTime, SingleInstance, hud_style, local_time, lock_foreground, open_locked, open_path,
     open_path_as_admin, primary_work_area, restore_foreground, reveal_in_folder, round_corners,
-    shape_round_window, shape_tabbed_window, system_uses_dark_theme, take_foreground,
-    user_language, work_area_under_cursor,
+    shape_round_window, shape_tabbed_window, system_animations, system_uses_dark_theme,
+    take_foreground, user_language, work_area_under_cursor,
 };
 #[cfg(windows)]
 mod clipboard;
