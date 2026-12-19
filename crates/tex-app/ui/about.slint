@@ -6,7 +6,7 @@ export component AboutWindow inherits Window {
     icon: Tokens.app-icon;
     in property <string> version;
     in property <ColorScheme> scheme;
-    background: Tokens.paper;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
 
     changed scheme => {

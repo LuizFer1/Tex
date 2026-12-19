@@ -1,0 +1,62 @@
+/// The label and the keys of every action, indexed by `Action::id` in `actions.rs`. The last label
+/// replaces Favorite's when the item already is one (`actions::label_id`).
+export global ActionLabels {
+    out property <[string]> labels: [
+        @tr("Open"),
+        @tr("Show in folder"),
+        @tr("Open as administrator"),
+        @tr("Read"),
+        @tr("Copy path"),
+        @tr("Copy name"),
+        @tr("Favorite"),
+        @tr("Remove suggestion"),
+        @tr("Apply"),
+        @tr("Run"),
+        @tr("Paste"),
+        @tr("Copy"),
+        @tr("Mask"),
+        @tr("Rename"),
+        @tr("Edit"),
+        @tr("Delete"),
+        @tr("Remove from favorites"),
+    ];
+
+    /// `swapped` is true when the second action of a pair (Open and Show in folder, Paste and
+    /// Copy) is the one on Enter.
+    public pure function keys(id: int, swapped: bool) -> [string] {
+        if id == 0 || id == 10 {
+            return swapped ? ["Ctrl", "↵"] : ["↵"];
+        }
+        if id == 1 || id == 11 {
+            return swapped ? ["↵"] : ["Ctrl", "↵"];
+        }
+        if id == 2 {
+            return ["Ctrl", "Shift", "↵"];
+        }
+        if id == 3 {
+            return ["Shift", "↵"];
+        }
+        if id == 4 {
+            return ["Ctrl", "Shift", "C"];
+        }
+        if id == 6 {
+            return ["Ctrl", "D"];
+        }
+        if id == 7 || id == 15 {
+            return ["Del"];
+        }
+        if id == 8 || id == 9 {
+            return ["↵"];
+        }
+        if id == 12 {
+            return ["Ctrl", "M"];
+        }
+        if id == 13 {
+            return ["F2"];
+        }
+        if id == 14 {
+            return ["Ctrl", "E"];
+        }
+        return [];
+    }
+}

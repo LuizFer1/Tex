@@ -1,21 +1,32 @@
 import { Tokens } from "../theme.slint";
-import { Icon } from "icon.slint";
+import { Icon, Icons } from "icon.slint";
 
 export component Keycap inherits Rectangle {
     in property <string> text;
     in property <bool> large;
     in property <image> icon;
     in property <bool> has-icon;
+    in property <bool> small;
 
     property <length> edge: root.large ? Tokens.border-strong : Tokens.border-control;
-    property <length> radius: root.large ? 4px : Tokens.radius-control;
+    property <length> radius: root.small ? 5px : root.large ? 4px : Tokens.radius-control;
 
-    height: root.large ? 38px : 28px;
-    min-width: max(root.large ? 38px : 28px, content.min-width);
+    height: root.small ? 22px : root.large ? 38px : 28px;
+    min-width: max(root.small ? 22px : root.large ? 38px : 28px, content.min-width);
     border-radius: root.radius;
-    background: Tokens.ink;
+    background: root.small ? Tokens.keycap : Tokens.ink;
+    border-width: root.small ? 1px : 0px;
+    border-color: Tokens.keycap-ring;
 
-    Rectangle {
+    if root.small: Rectangle {
+        x: root.radius;
+        y: parent.height - 2px;
+        width: parent.width - 2 * root.radius;
+        height: 1px;
+        background: Tokens.keycap-ring;
+    }
+
+    if !root.small: Rectangle {
         x: root.edge;
         y: root.edge;
         width: parent.width - 2 * root.edge;
@@ -25,22 +36,39 @@ export component Keycap inherits Rectangle {
     }
 
     content := HorizontalLayout {
-        padding-left: root.large ? 12px : 9px;
-        padding-right: root.large ? 12px : 9px;
-        padding-bottom: root.large ? 3px : 2px;
+        padding-left: root.small ? 6px : root.large ? 12px : 9px;
+        padding-right: root.small ? 6px : root.large ? 12px : 9px;
+        padding-bottom: root.small ? 0px : root.large ? 3px : 2px;
         if root.has-icon: Icon {
-            width: root.large ? 16px : 12px;
+            width: root.small ? 11px : root.large ? 16px : 12px;
             source: root.icon;
-            tint: Tokens.ink;
+            tint: root.small ? Tokens.ink-2 : Tokens.ink;
         }
         if !root.has-icon: Text {
             text: root.text;
             font-family: Tokens.mono-font;
-            font-size: root.large ? Tokens.size-label : Tokens.size-path;
-            font-weight: 500;
-            color: Tokens.ink;
+            font-size: root.small ? Tokens.size-key : root.large ? Tokens.size-label : Tokens.size-path;
+            font-weight: root.small ? 600 : 500;
+            color: root.small ? Tokens.ink-2 : Tokens.ink;
             vertical-alignment: center;
             horizontal-alignment: center;
+        }
+    }
+}
+
+/// A row of small keycaps; the key "↵" is drawn as the enter icon.
+export component KeyList inherits VerticalLayout {
+    in property <[string]> keys;
+
+    alignment: center;
+
+    HorizontalLayout {
+        spacing: 3px;
+        for key in root.keys: Keycap {
+            small: true;
+            text: key;
+            has-icon: key == "↵";
+            icon: Icons.enter;
         }
     }
 }

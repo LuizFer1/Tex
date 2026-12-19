@@ -1,10 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { Tokens } from "theme.slint";
-import { Icons, ScrollBar, TabItem, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
+import { Icons, OptionCard, ScrollBar, TabItem, TabRail, Toggle, Segmented, Select, Section, SettingRow, Paragraph, ShortcutField, Button, ButtonKind, CheckBox, PathList, ConfirmButton, Notice, Footer, TitleButton, ResizeEdge } from "kit/kit.slint";
 import { HistoryText } from "history.slint";
 import { EntryRow, EntryList } from "settings-entries.slint";
+import { DesignPreview, DesignThumb } from "settings-design.slint";
 
-export { EntryRow }
+export { EntryRow, DesignPreview }
 
 export struct DriveRow {
     letter: string,
@@ -23,7 +24,7 @@ export component SettingsWindow inherits Window {
     preferred-height: 690px;
     min-width: 640px;
     min-height: 560px;
-    background: Tokens.paper;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
 
     in property <ColorScheme> scheme;
@@ -33,6 +34,12 @@ export component SettingsWindow inherits Window {
 
     in-out property <int> language;
     in-out property <int> theme;
+    // 0 automatic, 1 on, 2 off
+    in-out property <int> animations;
+    // 0 classic, 1 glass
+    in-out property <int> design;
+    in property <DesignPreview> classic-preview;
+    in property <DesignPreview> glass-preview;
     in property <string> hotkey-text;
     in property <[string]> hotkey-keys;
     in-out property <bool> recording;
@@ -43,6 +50,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> start-with-windows;
     in-out property <bool> auto-update;
     in-out property <bool> remote-images;
+    in-out property <bool> copy-hud;
     // 0 idle, 1 checking, 2 up to date, 3 downloading, 4 ready, 5 failed, 6 installing
     in property <int> update-state;
     in property <string> update-version;
@@ -59,6 +67,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> enter-action;
     in-out property <bool> calculator;
     in-out property <bool> suggestions;
+    in-out property <bool> window-commands;
+    in-out property <bool> system-commands;
     in property <[DriveRow]> drives;
     in property <bool> drives-unavailable;
 
@@ -451,18 +461,20 @@ export component SettingsWindow inherits Window {
                                 horizontal-stretch: 10000;
                                 max-width: root.column + 20px;
                                 HorizontalLayout {
-                                    spacing: 2px;
                                     alignment: start;
-                                    for label[index] in root.tab-labels: TabItem {
+                                    TabRail {
                                         height: 38px;
-                                        pad: 10px;
-                                        number: "0" + (index + 1);
-                                        text: label;
-                                        font-size: Tokens.size-tab;
-                                        active: root.current-tab == index;
-                                        focused: tabs.has-focus && tabs.keyboard && root.current-tab == index;
-                                        clicked => {
-                                            root.current-tab = index;
+                                        spacing: 2px;
+                                        for label[index] in root.tab-labels: TabItem {
+                                            pad: 10px;
+                                            number: "0" + (index + 1);
+                                            text: label;
+                                            font-size: Tokens.size-tab;
+                                            active: root.current-tab == index;
+                                            focused: tabs.has-focus && tabs.keyboard && root.current-tab == index;
+                                            clicked => {
+                                                root.current-tab = index;
+                                            }
                                         }
                                     }
                                 }
@@ -582,13 +594,81 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
+                                    Rectangle {
+                                        VerticalLayout {
+                                            padding-top: 14px;
+                                            padding-bottom: 14px;
+                                            spacing: 12px;
+                                            Text {
+                                                text: @tr("Look");
+                                                font-size: Tokens.size-label;
+                                                color: Tokens.ink;
+                                            }
+                                            Rectangle {
+                                                accessible-role: radio-group;
+                                                accessible-label: @tr("Look");
+                                                HorizontalLayout {
+                                                    spacing: 14px;
+                                                    OptionCard {
+                                                        label: @tr("Classic");
+                                                        description: @tr("The look you know: cream paper, green and the \"tex —\" tab at the top of the window.");
+                                                        selected: root.design == 0;
+                                                        picked => {
+                                                            root.design = 0;
+                                                            root.edited();
+                                                        }
+                                                        Rectangle {
+                                                            DesignThumb {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                preview: root.classic-preview;
+                                                            }
+                                                        }
+                                                    }
+                                                    OptionCard {
+                                                        label: @tr("New");
+                                                        description: @tr("The same Tex in glass: translucent cream and honey, soft corners, an action footer and the usual green.");
+                                                        selected: root.design == 1;
+                                                        picked => {
+                                                            root.design = 1;
+                                                            root.edited();
+                                                        }
+                                                        Rectangle {
+                                                            DesignThumb {
+                                                                x: (parent.width - self.width) / 2;
+                                                                y: (parent.height - self.height) / 2;
+                                                                preview: root.glass-preview;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            y: parent.height - 1px;
+                                            height: 1px;
+                                            background: Tokens.border-2;
+                                        }
+                                    }
                                     SettingRow {
                                         label: @tr("Theme");
-                                        separator: false;
                                         Segmented {
                                             label: @tr("Theme");
                                             options: [@tr("System"), @tr("Light"), @tr("Dark")];
                                             current-index <=> root.theme;
+                                            selected => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Animations");
+                                        description: @tr("Automatic follows \"Show animations in Windows\".");
+                                        separator: false;
+                                        Segmented {
+                                            label: @tr("Animations");
+                                            options: [@tr("Automatic"), @tr("On"), @tr("Off")];
+                                            current-index <=> root.animations;
                                             selected => {
                                                 root.edited();
                                             }
@@ -653,6 +733,16 @@ export component SettingsWindow inherits Window {
                                         Toggle {
                                             label: @tr("Start with Windows");
                                             checked <=> root.start-with-windows;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Confirm copies with an on-screen notice");
+                                        Toggle {
+                                            label: @tr("Confirm copies with an on-screen notice");
+                                            checked <=> root.copy-hud;
                                             toggled => {
                                                 root.edited();
                                             }
@@ -814,6 +904,28 @@ export component SettingsWindow inherits Window {
                                         Toggle {
                                             label: @tr("Calculator in search");
                                             checked <=> root.calculator;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("Window commands");
+                                        description: @tr("Type left half, maximize… to arrange the window that was in front.");
+                                        Toggle {
+                                            label: @tr("Window commands");
+                                            checked <=> root.window-commands;
+                                            toggled => {
+                                                root.edited();
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        label: @tr("System commands");
+                                        description: @tr("Type lock, sleep, empty recycle bin… in Tex.");
+                                        Toggle {
+                                            label: @tr("System commands");
+                                            checked <=> root.system-commands;
                                             toggled => {
                                                 root.edited();
                                             }

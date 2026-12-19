@@ -1,9 +1,21 @@
 import { Tokens } from "../theme.slint";
 import { FocusRing } from "focus.slint";
 
+/// Where the active tab is inside its rail, written by that tab; the rail draws one pill there.
+/// It glides when the active tab changes and follows at once when a tab only changes its size.
+global TabPill {
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> width;
+    in-out property <length> height;
+    in-out property <bool> glide;
+}
+
 export component TabItem inherits Rectangle {
     in property <string> text;
     in property <string> number;
+    // The results the tab holds, shown after its name; empty hides it.
+    in property <string> count;
     in property <bool> active;
     in property <length> font-size: Tokens.size-body;
     // Side padding. With it the tab also gets a hover background.
@@ -12,11 +24,48 @@ export component TabItem inherits Rectangle {
     in property <bool> focused;
     callback clicked();
 
+    property <length> side: root.pad > 0px ? root.pad : (Tokens.glass ? 12px : 0px);
+
     horizontal-stretch: 0;
     accessible-role: tab;
     accessible-label: root.text;
 
-    Rectangle {
+    function place() {
+        TabPill.x = self.x;
+        TabPill.y = self.y;
+        TabPill.width = self.width;
+        TabPill.height = self.height;
+    }
+
+    changed active => {
+        if self.active {
+            TabPill.glide = true;
+            root.place();
+        }
+    }
+
+    changed x => {
+        if self.active {
+            TabPill.glide = false;
+            root.place();
+        }
+    }
+
+    changed width => {
+        if self.active {
+            TabPill.glide = false;
+            root.place();
+        }
+    }
+
+    init => {
+        if self.active {
+            TabPill.glide = false;
+            root.place();
+        }
+    }
+
+    if !Tokens.glass: Rectangle {
         height: parent.height - 2px;
         y: 0px;
         border-top-left-radius: Tokens.radius-control;
@@ -24,30 +73,54 @@ export component TabItem inherits Rectangle {
         background: root.pad > 0px && touch.has-hover && !root.active ? Tokens.border-2 : transparent;
     }
 
+    if Tokens.glass: Rectangle {
+        border-radius: 8px;
+        background: !root.active && touch.has-hover ? Tokens.segment-on.transparentize(0.6) : transparent;
+    }
+
     HorizontalLayout {
-        padding-left: root.pad;
-        padding-right: root.pad;
+        padding-left: root.side;
+        padding-right: root.side;
         spacing: 6px;
         if root.number != "": Text {
             text: root.number;
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
-            color: root.active ? Tokens.action-strong : Tokens.muted;
+            color: Tokens.glass ? (root.active ? Tokens.ink : Tokens.muted) : (root.active ? Tokens.action-strong : Tokens.muted);
+            animate color {
+                duration: Tokens.motion;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
             vertical-alignment: center;
         }
         Text {
             text: root.text;
             font-size: root.font-size;
-            font-weight: 500;
+            font-weight: Tokens.glass ? 700 : 500;
             color: root.active ? Tokens.ink : Tokens.muted;
+            animate color {
+                duration: Tokens.motion;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
+            vertical-alignment: center;
+        }
+        if root.count != "": Text {
+            text: root.count;
+            font-size: root.font-size;
+            font-weight: 600;
+            color: Tokens.muted;
             vertical-alignment: center;
         }
     }
 
-    Rectangle {
+    if !Tokens.glass: Rectangle {
         y: parent.height - 2px;
         height: 2px;
         background: root.active ? Tokens.action : transparent;
+        animate background {
+            duration: Tokens.motion;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
     }
 
     touch := TouchArea {
@@ -62,12 +135,61 @@ export component TabItem inherits Rectangle {
     }
 }
 
+/// Groups the items of a tab strip; with Tokens.glass it draws the segmented rail behind them.
+export component TabRail inherits Rectangle {
+    in property <length> spacing: 20px;
+    // Classic only: spread the items over the free width.
+    in property <bool> fill;
+
+    horizontal-stretch: root.fill && !Tokens.glass ? 1 : 0;
+
+    if Tokens.glass: Rectangle {
+        x: 0px;
+        y: (parent.height - 30px) / 2;
+        width: layout.preferred-width;
+        height: 30px;
+        border-radius: 11px;
+        background: Tokens.segment-bg;
+    }
+
+    if Tokens.glass: Rectangle {
+        x: layout.x + TabPill.x;
+        y: layout.y + TabPill.y;
+        width: TabPill.width;
+        height: TabPill.height;
+        border-radius: 8px;
+        background: Tokens.segment-on;
+        animate x, width {
+            duration: TabPill.glide ? Tokens.motion : 0ms;
+            easing: cubic-bezier(0.2, 0, 0, 1);
+        }
+        Rectangle {
+            x: 8px;
+            y: 1px;
+            width: parent.width - 16px;
+            height: 1px;
+            background: Tokens.shine;
+        }
+    }
+
+    VerticalLayout {
+        alignment: Tokens.glass ? LayoutAlignment.center : LayoutAlignment.stretch;
+        layout := HorizontalLayout {
+            padding: Tokens.glass ? 3px : 0px;
+            spacing: Tokens.glass ? 2px : root.spacing;
+            alignment: Tokens.glass ? LayoutAlignment.start : LayoutAlignment.stretch;
+            height: Tokens.glass ? 24px : parent.height;
+            @children
+        }
+    }
+}
+
 export component TabBar inherits Rectangle {
     in property <length> padding-x: 20px;
     in property <length> bar-height: 37px;
     height: root.bar-height;
 
-    Rectangle {
+    if !Tokens.glass: Rectangle {
         y: parent.height - 1px;
         height: 1px;
         background: Tokens.border;

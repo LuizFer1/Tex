@@ -27,7 +27,11 @@ export component Segmented inherits Rectangle {
         padding: Tokens.border-control;
         for option[index] in root.options: Rectangle {
             height: 30px;
-            background: index == root.current-index ? Tokens.action : transparent;
+            background: index == root.current-index ? Tokens.action : Tokens.action.transparentize(1);
+            animate background {
+                duration: Tokens.motion-fast;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
             accessible-role: tab;
             accessible-label: option;
             HorizontalLayout {
@@ -38,6 +42,10 @@ export component Segmented inherits Rectangle {
                     font-size: Tokens.size-button;
                     font-weight: 500;
                     color: index == root.current-index ? Tokens.on-action : Tokens.ink-3;
+                    animate color {
+                        duration: Tokens.motion-fast;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                     vertical-alignment: center;
                 }
             }

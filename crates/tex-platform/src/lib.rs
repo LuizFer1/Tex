@@ -2,9 +2,10 @@
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    LocalTime, SingleInstance, local_time, lock_foreground, open_locked, open_path,
-    primary_work_area, restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window,
-    system_uses_dark_theme, take_foreground, user_language, work_area_under_cursor,
+    LocalTime, SingleInstance, hud_style, local_time, lock_foreground, open_locked, open_path,
+    open_path_as_admin, primary_work_area, restore_foreground, reveal_in_folder, round_corners,
+    shape_round_window, shape_tabbed_window, system_animations, system_uses_dark_theme,
+    take_foreground, user_language, work_area_under_cursor,
 };
 #[cfg(windows)]
 mod clipboard;
@@ -38,6 +39,16 @@ mod store;
 #[cfg(windows)]
 pub use store::{STORE_PREFIX, StoreApp, store_apps};
 #[cfg(windows)]
+mod system;
+#[cfg(windows)]
+pub use system::{BinInfo, SystemAction, hibernate_allowed, recycle_bin, run_system};
+#[cfg(windows)]
+mod window;
+#[cfg(windows)]
+pub use window::{
+    WindowInfo, maximize_window, monitors, place_window, restore_window, window_info,
+};
+#[cfg(windows)]
 mod winkey;
 #[cfg(windows)]
 pub use winkey::{WinKeyHook, catch_windows_key};
@@ -58,4 +69,24 @@ pub struct WorkArea {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
+}
+
+impl WorkArea {
+    pub fn rect(&self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            w: self.width as i32,
+            h: self.height as i32,
+        }
+    }
+}
+
+/// A rectangle in physical pixels: top-left corner and size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }

@@ -1,0 +1,52 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons } from "kit/kit.slint";
+
+/// The pill that confirms a copy. Rust shows it without taking the focus and hides it
+/// when `expired` fires; it never shows the copied value.
+export component HudWindow inherits Window {
+    title: "Tex";
+    no-frame: true;
+    always-on-top: true;
+    background: Tokens.ink;
+    default-font-family: Tokens.ui-font;
+    height: 36px;
+    width: root.pill-width;
+
+    // 0 text, 1 image
+    in property <int> kind: 0;
+    // Running while true: the pill lives for `lifetime`, then asks to be hidden.
+    in-out property <bool> shown: false;
+    out property <length> pill-width: 16px + 16px + 8px + label.preferred-width + 16px;
+
+    callback expired();
+
+    Timer {
+        running: root.shown;
+        interval: 1200ms;
+        triggered => {
+            root.shown = false;
+            root.expired();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 16px;
+                source: Icons.check;
+                tint: Tokens.type-app;
+            }
+        }
+        label := Text {
+            text: root.kind == 1 ? @tr("Image copied") : @tr("Copied");
+            font-size: Tokens.size-label;
+            font-weight: 600;
+            color: Tokens.paper;
+            vertical-alignment: center;
+        }
+    }
+}

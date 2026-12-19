@@ -27,6 +27,10 @@ export component Button inherits Rectangle {
     border-width: root.kind == ButtonKind.primary ? Tokens.border-strong : Tokens.border-control;
     border-color: root.on-banner ? Tokens.banner-ink : root.base;
     background: root.filled ? root.base : touch.has-hover && root.enabled ? (root.on-banner ? Tokens.banner-hover : root.kind == ButtonKind.danger ? Tokens.danger-bg : Tokens.paper-2) : transparent;
+    animate background, border-color {
+        duration: Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.text != "" ? root.text : root.tip;

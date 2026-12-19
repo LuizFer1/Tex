@@ -11,6 +11,7 @@ use tex_mask::{Builtin, GenSource};
 use toml::{Table, Value};
 
 use crate::shortcut::Shortcut;
+use crate::theme::DesignChoice;
 
 pub const DEFAULT_HOTKEY: &str = "alt+space";
 pub const DEFAULT_HISTORY_HOTKEY: &str = "alt+v";
@@ -37,12 +38,15 @@ pub struct Settings {
 pub struct General {
     pub language: Language,
     pub theme: Theme,
+    pub design: DesignChoice,
+    pub animations: Animations,
     pub hotkey: String,
     pub windows_key: bool,
     pub start_with_windows: bool,
     pub popup_monitor: PopupMonitor,
     pub auto_update: bool,
     pub remote_images: bool,
+    pub copy_hud: bool,
     pub onboarding_done: bool,
 }
 
@@ -58,6 +62,8 @@ pub struct Search {
     pub enter_action: EnterAction,
     pub calculator: bool,
     pub suggestions: bool,
+    pub window_commands: bool,
+    pub system_commands: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,6 +126,16 @@ pub enum Theme {
     Dark,
 }
 
+/// Whether the interface animates: `Auto` follows "Show animations in Windows".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Animations {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PopupMonitor {
@@ -156,12 +172,15 @@ impl Default for General {
         Self {
             language: Language::System,
             theme: Theme::Light,
+            design: DesignChoice::Classic,
+            animations: Animations::Auto,
             hotkey: DEFAULT_HOTKEY.into(),
             windows_key: true,
             start_with_windows: true,
             popup_monitor: PopupMonitor::Cursor,
             auto_update: true,
             remote_images: false,
+            copy_hud: true,
             onboarding_done: false,
         }
     }
@@ -180,6 +199,8 @@ impl Default for Search {
             enter_action: EnterAction::Open,
             calculator: true,
             suggestions: true,
+            window_commands: true,
+            system_commands: true,
         }
     }
 }
@@ -302,6 +323,8 @@ impl Settings {
             general: General {
                 language: field(general, "language").unwrap_or(g.language),
                 theme: field(general, "theme").unwrap_or(g.theme),
+                design: field(general, "design").unwrap_or(g.design),
+                animations: field(general, "animations").unwrap_or(g.animations),
                 hotkey: field(general, "hotkey").unwrap_or(g.hotkey),
                 windows_key: field(general, "windows_key").unwrap_or(g.windows_key),
                 start_with_windows: field(general, "start_with_windows")
@@ -309,6 +332,7 @@ impl Settings {
                 popup_monitor: field(general, "popup_monitor").unwrap_or(g.popup_monitor),
                 auto_update: field(general, "auto_update").unwrap_or(g.auto_update),
                 remote_images: field(general, "remote_images").unwrap_or(g.remote_images),
+                copy_hud: field(general, "copy_hud").unwrap_or(g.copy_hud),
                 onboarding_done: field(general, "onboarding_done").unwrap_or(g.onboarding_done),
             },
             search: Search {
@@ -322,6 +346,8 @@ impl Settings {
                 enter_action: field(search, "enter_action").unwrap_or(s.enter_action),
                 calculator: field(search, "calculator").unwrap_or(s.calculator),
                 suggestions: field(search, "suggestions").unwrap_or(s.suggestions),
+                window_commands: field(search, "window_commands").unwrap_or(s.window_commands),
+                system_commands: field(search, "system_commands").unwrap_or(s.system_commands),
             },
             clipboard: Clipboard {
                 hotkey: field(clipboard, "hotkey").unwrap_or(c.hotkey),
@@ -346,6 +372,17 @@ impl Settings {
         };
         settings.normalize();
         Some(settings)
+    }
+
+    /// The settings of a first start, when there is no file yet: the defaults with the new visual.
+    pub fn first_run_defaults() -> Settings {
+        Settings {
+            general: General {
+                design: DesignChoice::Glass,
+                ..General::default()
+            },
+            ..Settings::default()
+        }
     }
 
     pub fn to_toml(&self) -> String {
@@ -598,6 +635,15 @@ pub fn load(path: &Path) -> Settings {
     load_toml(path, Settings::from_toml)
 }
 
+/// Like [`load`], but a missing file is a first start and gets `Settings::first_run_defaults`.
+pub fn load_or_first_run(path: &Path) -> Settings {
+    if path.exists() {
+        load(path)
+    } else {
+        Settings::first_run_defaults()
+    }
+}
+
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     save_text(path, &settings.to_toml())
 }
@@ -605,6 +651,84 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animations_default_to_auto_and_bad_values_fall_back() {
+        assert_eq!(Settings::default().general.animations, Animations::Auto);
+        let absent = Settings::from_toml("[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(absent.general.animations, Animations::Auto);
+        let on = Settings::from_toml("[general]\nanimations = \"on\"\n").unwrap();
+        assert_eq!(on.general.animations, Animations::On);
+        let off = Settings::from_toml("[general]\nanimations = \"off\"\n").unwrap();
+        assert_eq!(off.general.animations, Animations::Off);
+        let bad = Settings::from_toml("[general]\nanimations = \"sometimes\"\ntheme = \"dark\"\n")
+            .unwrap();
+        assert_eq!(bad.general.animations, Animations::Auto);
+        assert_eq!(bad.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn saving_another_setting_keeps_the_animations_choice() {
+        let mut settings = Settings::from_toml("[general]\nanimations = \"off\"\n").unwrap();
+        settings.general.theme = Theme::Dark;
+        let text = settings.to_toml();
+        assert!(text.contains("animations = \"off\""));
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.general.animations, Animations::Off);
+    }
+
+    #[test]
+    fn the_design_defaults_to_classic_and_reads_glass() {
+        assert_eq!(Settings::default().general.design, DesignChoice::Classic);
+        let absent = Settings::from_toml("[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(absent.general.design, DesignChoice::Classic);
+        let glass = Settings::from_toml("[general]\ndesign = \"glass\"\n").unwrap();
+        assert_eq!(glass.general.design, DesignChoice::Glass);
+    }
+
+    #[test]
+    fn an_invalid_design_falls_back_without_dropping_the_rest() {
+        let settings =
+            Settings::from_toml("[general]\ndesign = \"neon\"\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(settings.general.design, DesignChoice::Classic);
+        assert_eq!(settings.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn saving_another_setting_keeps_the_design() {
+        let mut settings = Settings::from_toml("[general]\ndesign = \"glass\"\n").unwrap();
+        settings.general.theme = Theme::Dark;
+        let text = settings.to_toml();
+        assert!(text.contains("design = \"glass\""));
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.general.design, DesignChoice::Glass);
+        assert_eq!(back.general.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn a_first_start_uses_glass_and_an_existing_file_keeps_its_design() {
+        let first = Settings::first_run_defaults();
+        assert_eq!(first.general.design, DesignChoice::Glass);
+        assert_eq!(
+            Settings {
+                general: General {
+                    design: DesignChoice::Classic,
+                    ..first.general.clone()
+                },
+                ..first.clone()
+            },
+            Settings::default()
+        );
+        let dir = std::env::temp_dir().join(format!("tex-first-run-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        assert_eq!(load_or_first_run(&path).general.design, DesignChoice::Glass);
+        save_text(&path, "[general]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(
+            load_or_first_run(&path).general.design,
+            DesignChoice::Classic
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn suggestions_are_on_by_default_and_can_be_turned_off() {
@@ -650,6 +774,39 @@ calculator = false
         )
         .unwrap();
         assert!(!settings.search.calculator);
+    }
+
+    #[test]
+    fn window_commands_are_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().search.window_commands);
+        assert!(
+            Settings::from_toml("[search]\ncalculator = false\n")
+                .unwrap()
+                .search
+                .window_commands
+        );
+        assert!(Settings::from_toml("").unwrap().search.window_commands);
+        let settings = Settings::from_toml("[search]\nwindow_commands = false\n").unwrap();
+        assert!(!settings.search.window_commands);
+        let saved = Settings::from_toml(&settings.to_toml()).unwrap();
+        assert!(!saved.search.window_commands);
+    }
+
+    #[test]
+    fn system_commands_are_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().search.system_commands);
+        assert!(Settings::from_toml("").unwrap().search.system_commands);
+        assert!(
+            Settings::from_toml("[search]\nwindow_commands = false\n")
+                .unwrap()
+                .search
+                .system_commands
+        );
+        let settings = Settings::from_toml("[search]\nsystem_commands = false\n").unwrap();
+        assert!(!settings.search.system_commands);
+        assert!(settings.search.window_commands);
+        let saved = Settings::from_toml(&settings.to_toml()).unwrap();
+        assert!(!saved.search.system_commands);
     }
 
     #[test]
@@ -710,6 +867,17 @@ calculator = false
         assert!(settings.general.onboarding_done);
         assert!(!settings.general.auto_update);
         assert!(settings.to_toml().contains("onboarding_done = true"));
+    }
+
+    #[test]
+    fn copy_hud_defaults_on_and_bad_values_fall_back() {
+        assert!(Settings::default().general.copy_hud);
+        assert!(Settings::from_toml("[general]\n").unwrap().general.copy_hud);
+        let off = Settings::from_toml("[general]\ncopy_hud = false\n").unwrap();
+        assert!(!off.general.copy_hud);
+        assert!(off.to_toml().contains("copy_hud = false"));
+        let bad = Settings::from_toml("[general]\ncopy_hud = 3\n").unwrap();
+        assert!(bad.general.copy_hud);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabBar, TabbedFrame, Footer, EmptyState } from "kit/kit.slint";
+import { HistoryText } from "history.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing, SelectionSlide } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -9,14 +10,36 @@ export struct ResultRow {
     path: string,
     is-dir: bool,
     is-app: bool,
+    store: bool,
     readable: bool,
     category: int,
     icon: image,
     has-icon: bool,
     file-icon: int,
     count: int,
+    // The results of the header's category, when they are more than the rows shown; 0 otherwise.
+    total: int,
     favorite: bool,
     suggested: bool,
+    // 0 none, 1 now, 2 minutes, 3 hours, 4 yesterday, 5 days, 6 month * 100 + day, 7 year * 100 + month
+    age-kind: int,
+    age-value: int,
+    // 0 none, 1 App, 2 Store, 3 Window, 4 System
+    tag: int,
+    // The index of the window command, -1 when the row is not one; fx..fh are the part of the
+    // work area it takes, from 0 to 1.
+    window-cmd: int,
+    fx: float,
+    fy: float,
+    fw: float,
+    fh: float,
+    // The index of the system command, -1 when the row is not one.
+    sys-cmd: int,
+    // What the recycle bin holds, for the empty bin command: 0 unknown, 1 empty, 2 with items.
+    bin-state: int,
+    bin-items: int,
+    bin-size: string,
+    bin-unit: int,
 }
 
 export struct CalcAnswer {
@@ -62,7 +85,8 @@ component AnswerCard inherits Rectangle {
         width: parent.width - 16px;
         height: parent.height - 12px;
         border-radius: Tokens.radius-card;
-        background: root.selected ? Tokens.action : Tokens.paper-2;
+        background: root.selected ? Tokens.selection : Tokens.paper-2;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -72,7 +96,7 @@ component AnswerCard inherits Rectangle {
                 text: root.answer.expression;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -80,7 +104,7 @@ component AnswerCard inherits Rectangle {
                 text: "→";
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -91,7 +115,7 @@ component AnswerCard inherits Rectangle {
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-search;
                     font-weight: 500;
-                    color: root.selected ? Tokens.on-action : Tokens.ink;
+                    color: root.selected ? Tokens.selected-ink : Tokens.ink;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -99,7 +123,7 @@ component AnswerCard inherits Rectangle {
                     text: root.caption;
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-meta;
-                    color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                    color: root.selected ? Tokens.selected-muted : Tokens.muted;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -136,7 +160,8 @@ component MaskCardView inherits Rectangle {
         width: parent.width - 16px;
         height: parent.height - 12px;
         border-radius: Tokens.radius-card;
-        background: root.selected ? Tokens.action : Tokens.paper-2;
+        background: root.selected ? Tokens.selection : Tokens.paper-2;
+        if root.selected: SelectionRing {}
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -146,7 +171,7 @@ component MaskCardView inherits Rectangle {
                 text: root.card.input;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -154,7 +179,7 @@ component MaskCardView inherits Rectangle {
                 text: "→";
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
                 vertical-alignment: center;
             }
             VerticalLayout {
@@ -165,7 +190,7 @@ component MaskCardView inherits Rectangle {
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-search;
                     font-weight: 500;
-                    color: root.selected ? Tokens.on-action : Tokens.ink;
+                    color: root.selected ? Tokens.selected-ink : Tokens.ink;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -173,7 +198,7 @@ component MaskCardView inherits Rectangle {
                     text: root.caption;
                     font-family: Tokens.mono-font;
                     font-size: Tokens.size-meta;
-                    color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                    color: root.selected ? Tokens.selected-muted : Tokens.muted;
                     horizontal-alignment: right;
                     overflow: elide;
                 }
@@ -196,20 +221,74 @@ component MaskCardView inherits Rectangle {
     }
 }
 
+component HeaderIcon inherits VerticalLayout {
+    in property <image> source;
+
+    alignment: center;
+    Icon {
+        width: 13px;
+        height: 13px;
+        source: root.source;
+        tint: Tokens.muted;
+    }
+}
+
+component GlassGroupHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> count;
+    in property <image> icon;
+
+    padding-left: 22px;
+    padding-right: 20px;
+    padding-top: 10px;
+    spacing: 6px;
+    HeaderIcon {
+        source: root.icon;
+    }
+    Text {
+        text: root.title;
+        font-size: Tokens.size-label - 2px;
+        font-weight: 800;
+        color: Tokens.muted;
+        vertical-alignment: center;
+    }
+    if root.count != "": Text {
+        text: root.count;
+        font-size: Tokens.size-label - 2px;
+        font-weight: 600;
+        color: Tokens.muted;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
 component MaskItem inherits Rectangle {
     in property <MaskRow> item;
     in property <bool> selected;
+    in property <bool> slide;
     callback clicked();
     callback double-clicked();
     callback hovered();
 
-    if root.item.header: HorizontalLayout {
+    property <string> group-title: root.item.kind == 0 ? @tr("Masks") : root.item.kind == 4 ? @tr("Generators") : @tr("Clipboard history");
+
+    if root.item.header && Tokens.glass: GlassGroupHeader {
+        title: root.group-title;
+        icon: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
+    }
+
+    if root.item.header && !Tokens.glass: HorizontalLayout {
         padding-left: 20px;
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
+        HeaderIcon {
+            source: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
+        }
         Text {
-            text: (root.item.kind == 0 ? @tr("Masks") : root.item.kind == 4 ? @tr("Generators") : @tr("Clipboard history")).to-uppercase();
+            text: root.group-title.to-uppercase();
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
             font-weight: 500;
@@ -230,17 +309,42 @@ component MaskItem inherits Rectangle {
     if !root.item.header: Rectangle {
         x: 8px;
         width: parent.width - 16px;
-        border-radius: 4px;
-        background: root.selected ? Tokens.action : transparent;
+        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
             spacing: 12px;
+            Rectangle {
+                width: Tokens.glass ? 26px : 20px;
+                if Tokens.glass: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: Tokens.type-app.transparentize(0.9);
+                    border-width: Tokens.border-control;
+                    border-color: Tokens.type-app.transparentize(0.75);
+                }
+                Icon {
+                    width: 17px;
+                    height: 17px;
+                    source: root.item.kind == 6 ? Icons.reset : root.item.kind == 5 ? Icons.arrows-clockwise : root.item.kind == 3 ? Icons.clipboard-text : Icons.copy-duotone;
+                    tint: root.selected && !Tokens.glass ? Tokens.selected-ink : Tokens.type-app;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
+            }
             Text {
                 text: root.item.kind == 6 ? @tr("Generate again") : root.item.label;
                 horizontal-stretch: 1;
                 font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action : Tokens.ink;
+                font-weight: Tokens.weight-result;
+                color: root.selected ? Tokens.selected-ink : Tokens.ink;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -249,7 +353,11 @@ component MaskItem inherits Rectangle {
                 text: root.item.detail;
                 font-family: Tokens.mono-font;
                 font-size: Tokens.size-meta;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
@@ -273,22 +381,134 @@ component MaskItem inherits Rectangle {
     }
 }
 
+component CommandChip inherits Rectangle {
+    in property <string> word;
+    // 0 clean, 1 format, 2 generate.
+    in property <int> kind;
+
+    width: content.preferred-width;
+    height: 24px;
+    border-radius: 6px;
+    background: Tokens.tag;
+    border-width: Tokens.border-control;
+    border-color: Tokens.tag-ring;
+
+    content := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 9px;
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 13px;
+                height: 13px;
+                source: root.kind == 2 ? Icons.arrows-clockwise : Icons.copy-duotone;
+                tint: Tokens.tag-ink;
+            }
+        }
+        Text {
+            text: root.word.to-lowercase();
+            font-size: 12px;
+            font-weight: 800;
+            color: Tokens.tag-ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component HomeBanner inherits Rectangle {
+    in property <int> hour;
+
+    property <string> greeting: root.hour < 12 ? @tr("Good morning") : root.hour < 18 ? @tr("Good afternoon") : @tr("Good evening");
+
+    height: 92px;
+    border-radius: 12px;
+    background: Tokens.highlight;
+    border-width: Tokens.border-control;
+    border-color: Tokens.banner-hover;
+
+    Rectangle {
+        x: 12px;
+        y: Tokens.border-control;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Tokens.shine;
+    }
+    Image {
+        x: 2px;
+        y: 2px;
+        width: 88px;
+        height: 88px;
+        source: Tokens.art-search;
+        image-fit: contain;
+    }
+    VerticalLayout {
+        x: 104px;
+        width: parent.width - 104px - 16px;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.greeting;
+            font-size: 12px;
+            font-weight: 800;
+            color: Tokens.banner-kicker;
+            overflow: elide;
+        }
+        Text {
+            text: @tr("Files, apps, accounts and windows in one place.");
+            font-size: 16px;
+            font-weight: 800;
+            color: Tokens.banner-ink;
+            overflow: elide;
+        }
+        Text {
+            text: @tr("generate cpf · clean · 15% of 320 · left half");
+            font-family: Tokens.mono-font;
+            font-size: 12px;
+            font-weight: 500;
+            color: Tokens.banner-ink-2;
+            overflow: elide;
+        }
+    }
+}
+
 component ResultItem inherits Rectangle {
     in property <ResultRow> item;
     in property <bool> selected;
+    in property <bool> slide;
     callback clicked();
     callback double-clicked();
     callback hovered();
     callback star-clicked();
     callback remove-clicked();
+    in property <string> window-title;
+    // The row is a system command that waits for a second Enter.
+    in property <bool> armed;
 
-    if root.item.header: HorizontalLayout {
+    property <string> armed-title: root.item.sys-cmd == 4 ? @tr("Press Enter again to sign out") : root.item.sys-cmd == 5 ? @tr("Press Enter again to restart") : root.item.sys-cmd == 6 ? @tr("Press Enter again to shut down") : @tr("Press Enter again to empty the recycle bin");
+    property <string> detail-text: root.item.bin-state == 1 ? @tr("empty") : root.item.bin-state == 2 ? @tr("{0} items · {1}", root.item.bin-items, HistoryText.size-text(root.item.bin-size, root.item.bin-unit)) : "";
+    property <string> group-title: root.item.category == 6 ? @tr("System") : root.item.category == 5 ? @tr("Window · {0}", root.window-title) : root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
+    property <string> count-pad: (root.item.count < 10 ? "0" : "") + root.item.count;
+    property <color> type-color: root.armed ? Tokens.danger : root.item.is-app || root.item.window-cmd >= 0 || root.item.sys-cmd >= 0 ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
+    property <int> age-value: root.item.age-value;
+    property <string> age-text: root.item.age-kind == 1 ? @tr("now") : root.item.age-kind == 2 ? @tr("{0} min ago", root.age-value) : root.item.age-kind == 3 ? @tr("{0} h ago", root.age-value) : root.item.age-kind == 4 ? @tr("yesterday") : root.item.age-kind == 5 ? @tr("{0} days", root.age-value) : root.item.age-kind == 6 ? Math.mod(root.age-value, 100) + " " + HistoryText.month(Math.floor(root.age-value / 100)) : root.item.age-kind == 7 ? HistoryText.month(Math.mod(root.age-value, 100)) + " " + Math.floor(root.age-value / 100) : "";
+
+    if root.item.header && Tokens.glass: GlassGroupHeader {
+        title: root.group-title;
+        icon: Icons.category(root.item.category);
+        count: root.item.category == 5 ? "" : root.item.total > root.item.count ? @tr("{0} of {1}", root.item.count, root.item.total) : "" + root.item.count;
+    }
+
+    if root.item.header && !Tokens.glass: HorizontalLayout {
         padding-left: 20px;
         padding-right: 20px;
         padding-top: 10px;
         spacing: 10px;
+        HeaderIcon {
+            source: Icons.category(root.item.category);
+        }
         Text {
-            text: (root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files")).to-uppercase() + " — " + (root.item.count < 10 ? "0" : "") + root.item.count;
+            text: root.group-title.to-uppercase() + " — " + (root.item.total > root.item.count ? @tr("{0} of {1}", root.count-pad, root.item.total).to-uppercase() : root.count-pad);
             font-family: Tokens.mono-font;
             font-size: Tokens.size-kicker;
             font-weight: 500;
@@ -302,75 +522,6 @@ component ResultItem inherits Rectangle {
             Rectangle {
                 height: 1px;
                 background: Tokens.border-2;
-            }
-        }
-    }
-
-    if !root.item.header: Rectangle {
-        x: 8px;
-        width: parent.width - 16px;
-        border-radius: 4px;
-        background: root.selected ? Tokens.action : transparent;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 12px;
-            Rectangle {
-                width: 20px;
-                if root.item.has-icon: Image {
-                    width: 17px;
-                    height: 17px;
-                    source: root.item.icon;
-                    image-fit: contain;
-                }
-                if !root.item.has-icon: Icon {
-                    width: 17px;
-                    height: 17px;
-                    source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
-                    tint: root.selected ? Tokens.on-action : root.item.is-app ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
-                }
-            }
-            Text {
-                text: root.item.title;
-                horizontal-stretch: 1;
-                font-size: Tokens.size-result;
-                color: root.selected ? Tokens.on-action : Tokens.ink;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                width: 42%;
-                text: root.item.short-folder;
-                font-family: Tokens.mono-font;
-                font-size: Tokens.size-meta;
-                color: root.selected ? Tokens.on-action-muted : Tokens.muted;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            if root.item.suggested: Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.close;
-                    tint: root.selected ? Tokens.on-action-muted : transparent;
-                }
-            }
-            Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.star;
-                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.on-action-muted : transparent;
-                }
-            }
-            Rectangle {
-                width: 22px;
-                Icon {
-                    width: 14px;
-                    source: Icons.enter;
-                    tint: root.selected ? Tokens.highlight : transparent;
-                }
             }
         }
     }
@@ -390,28 +541,236 @@ component ResultItem inherits Rectangle {
         }
     }
 
-    if !root.item.header && root.item.suggested: TouchArea {
-        x: root.width - 110px;
-        width: 22px;
-        clicked => {
-            root.remove-clicked();
+    if !root.item.header: Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+        background: root.armed ? Tokens.danger-bg : Tokens.danger-bg.transparentize(1);
+        border-width: Tokens.border-control;
+        border-color: root.armed ? Tokens.danger : Tokens.danger.transparentize(1);
+        animate background, border-color {
+            duration: root.armed ? Tokens.motion : 0ms;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move {
-                root.hovered();
+
+        property <length> icon-size: Tokens.glass ? 26px : 20px;
+        property <length> text-x: 12px + self.icon-size + 12px;
+        property <length> text-width: right.x - 12px - self.text-x;
+        property <length> title-width: min(title-text.preferred-width, min(self.width * 0.55, self.text-width));
+
+        Rectangle {
+            x: 12px;
+            width: parent.icon-size;
+            if Tokens.glass: Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 8px;
+                background: root.type-color.transparentize(0.9);
+                border-width: Tokens.border-control;
+                border-color: root.type-color.transparentize(0.75);
+            }
+            if root.item.has-icon: Image {
+                width: 17px;
+                height: 17px;
+                source: root.item.icon;
+                image-fit: contain;
+            }
+            if root.item.window-cmd >= 0: Rectangle {
+                width: 16px;
+                height: 16px;
+                // 0 paints the whole frame and 1 the command's part. A key landing on the row sets it
+                // to 0 and back in one turn, after a read, so it grows from the frame to the part.
+                property <bool> reaching;
+                property <float> reach: self.reaching ? 0 : 1;
+                property <bool> chosen: root.selected;
+                animate reach {
+                    duration: self.reaching ? 0ms : Tokens.motion;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+                changed chosen => {
+                    if self.chosen && root.slide {
+                        self.reaching = true;
+                        if self.reach >= 0 {
+                            self.reaching = false;
+                        }
+                    }
+                }
+                Rectangle {
+                    x: 1.5px;
+                    y: 2.5px;
+                    width: 13px;
+                    height: 11px;
+                    border-radius: 2px;
+                    border-width: 1px;
+                    border-color: root.selected && !Tokens.glass ? Tokens.selected-muted : Tokens.muted;
+                    animate border-color {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
+                Rectangle {
+                    x: 2.5px + parent.reach * root.item.fx * 11px;
+                    y: 3.5px + parent.reach * root.item.fy * 9px;
+                    width: (1 - parent.reach) * 11px + parent.reach * root.item.fw * 11px;
+                    height: (1 - parent.reach) * 9px + parent.reach * root.item.fh * 9px;
+                    border-radius: 1px;
+                    background: Tokens.glass ? Tokens.type-app : root.selected ? Tokens.selected-ink : Tokens.action;
+                    animate background {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
+            }
+            if root.item.sys-cmd >= 0: Icon {
+                width: 15px;
+                height: 15px;
+                source: Icons.sys-kind(root.item.sys-cmd);
+                tint: root.armed ? Tokens.danger : root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
+                animate tint {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+            if !root.item.has-icon && root.item.window-cmd < 0 && root.item.sys-cmd < 0: Icon {
+                width: 17px;
+                height: 17px;
+                source: root.item.is-app ? Icons.app : root.item.is-dir ? Icons.folder : Icons.file-kind(root.item.file-icon);
+                tint: root.selected && !Tokens.glass ? Tokens.selected-ink : root.type-color;
+                animate tint {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
             }
         }
-    }
-
-    if !root.item.header: TouchArea {
-        x: root.width - 76px;
-        width: 22px;
-        clicked => {
-            root.star-clicked();
+        title-text := Text {
+            x: parent.text-x;
+            width: parent.title-width;
+            height: parent.height;
+            text: root.armed ? root.armed-title : root.item.title;
+            font-size: Tokens.size-result;
+            font-weight: root.armed ? 700 : Tokens.weight-result;
+            color: root.armed ? Tokens.danger-hover : root.selected ? Tokens.selected-ink : Tokens.ink;
+            animate color {
+                duration: root.slide ? Tokens.motion-fast : 0ms;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
+            vertical-alignment: center;
+            overflow: elide;
         }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move {
-                root.hovered();
+        Text {
+            x: parent.text-x + parent.title-width + 12px;
+            width: max(0px, parent.text-width - parent.title-width - 12px);
+            height: parent.height;
+            text: root.armed ? "" : root.item.short-folder;
+            font-family: Tokens.mono-font;
+            font-size: Tokens.size-meta;
+            color: root.selected ? Tokens.selected-muted : Tokens.muted;
+            animate color {
+                duration: root.slide ? Tokens.motion-fast : 0ms;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        right := HorizontalLayout {
+            width: self.preferred-width;
+            height: parent.height;
+            x: parent.width - 12px - self.width;
+            spacing: 8px;
+            if root.detail-text != "": Text {
+                text: root.detail-text;
+                font-size: Tokens.size-meta;
+                font-weight: 600;
+                color: root.selected && !root.armed ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+                vertical-alignment: center;
+            }
+            if root.item.tag != 0: Rectangle {
+                width: tag-text.preferred-width + 14px;
+                Rectangle {
+                    height: 18px;
+                    border-radius: 6px;
+                    background: Tokens.tag;
+                    border-width: Tokens.border-control;
+                    border-color: Tokens.tag-ring;
+                    tag-text := Text {
+                        text: root.item.tag == 4 ? @tr("System") : root.item.tag == 3 ? @tr("Window") : root.item.tag == 2 ? @tr("Store") : @tr("App");
+                        font-size: 11px;
+                        font-weight: 800;
+                        color: Tokens.tag-ink;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            if root.age-text != "": Text {
+                text: root.age-text;
+                font-size: Tokens.size-meta;
+                color: root.selected ? Tokens.selected-muted : Tokens.muted;
+                animate color {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+                vertical-alignment: center;
+            }
+            if root.item.window-cmd < 0 && root.item.sys-cmd < 0: Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.star;
+                    tint: root.item.favorite ? Tokens.highlight : root.selected ? Tokens.selected-muted : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        root.star-clicked();
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move {
+                            root.hovered();
+                        }
+                    }
+                }
+            }
+            if root.item.suggested: Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.close;
+                    tint: root.selected ? Tokens.selected-muted : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        root.remove-clicked();
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.move {
+                            root.hovered();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 22px;
+                Icon {
+                    width: 14px;
+                    source: Icons.enter;
+                    tint: root.armed ? Tokens.danger : root.selected ? (Tokens.glass ? Tokens.action : Tokens.highlight) : transparent;
+                    animate tint {
+                        duration: root.slide ? Tokens.motion-fast : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                }
             }
         }
     }
@@ -423,11 +782,19 @@ export component Popup inherits Window {
     always-on-top: true;
     width: 700px;
     height: frame.preferred-height;
-    background: Tokens.paper;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
     forward-focus: input;
 
+    // What the search field holds. After a command word the word is `command-chip` and this is the
+    // rest, so the whole query is the chip, a space and this.
     in-out property <string> query;
+    in-out property <string> command-chip;
+    // 0 clean, 1 format, 2 generate.
+    in property <int> chip-kind;
+    // The query cut for the empty state's message.
+    in property <string> empty-query;
+    out property <int> field-cursor: input.cursor-offset;
     in property <[ResultRow]> rows;
     in property <int> selected: -1;
     in property <string> status-indexing;
@@ -435,6 +802,10 @@ export component Popup inherits Window {
     in property <string> status-ready-letters;
     in property <string> status-ready-total;
     in property <bool> service-unavailable;
+    // The results of each category for the query; -1 hides the number on the tab.
+    in property <int> apps-count: -1;
+    in property <int> files-count: -1;
+    in property <int> folders-count: -1;
     in property <bool> searching;
     in property <bool> enter-reveals;
     in property <bool> has-answer;
@@ -445,11 +816,17 @@ export component Popup inherits Window {
     in property <MaskCard> mask-card;
     in property <[MaskRow]> mask-rows;
     in property <int> mask-action;
-    property <string> mask-hints: root.mask-action == 1 ? @tr("enter copy result · esc close") : root.mask-action == 2 ? @tr("enter choose mask · esc close") : root.mask-action == 3 ? @tr("enter generate again · esc close") : root.mask-action == 4 ? @tr("enter choose generator · esc close") : @tr("esc close");
+    // The favorites and suggestions of the empty popup are on the list.
+    in property <bool> home;
+    in property <int> hour;
+    // The title of the window the commands act on, for the header of their group.
+    in property <string> window-title;
+    // The index of the system command waiting for a second Enter, -1 when none.
+    in property <int> armed-cmd: -1;
     property <length> answer-height: (root.has-answer || root.has-mask-card) ? 64px : 0px;
-    property <bool> selected-readable: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].readable;
+    property <length> banner-height: Tokens.glass && root.home && root.rows.length > 0 ? 98px : 0px;
+    property <bool> has-selected: root.selected >= 0 && root.selected < root.rows.length && !root.rows[root.selected].header;
     property <bool> selected-suggested: root.selected >= 0 && root.selected < root.rows.length && root.rows[root.selected].suggested;
-    property <string> base-hints: @tr("↑↓ navigate · enter {0} · ctrl enter {1} · ctrl d favorite · esc close", root.enter-reveals ? root.reveal-text : root.open-text, root.enter-reveals ? root.open-text : root.reveal-text);
     in-out property <int> filter: 0;
     in property <bool> show-apps: true;
     in property <bool> show-files: true;
@@ -459,27 +836,60 @@ export component Popup inherits Window {
     in-out property <bool> expanded;
     out property <length> tab-width: frame.tab-width;
     out property <length> tab-height: frame.tab-height;
+    out property <length> content-height: frame.preferred-height;
+    // Set before the window is shown and cleared after a first read of `enter-alpha`, which makes
+    // the list and the footer fade in.
+    in-out property <bool> entering;
+    out property <float> enter-alpha: root.entering ? 0 : 1;
+    animate enter-alpha {
+        duration: root.entering ? 0ms : Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    // The Ctrl+K panel: the rows are built by Rust for the selected row.
+    in property <[PanelRow]> panel-rows;
+    in property <string> panel-title;
+    in-out property <bool> panel-open: false;
+    // 0 nothing, 1 app, 2 Store app, 3 file, 4 folder, 5 calculator result, 6 mask, 7 generator, 8 window command, 9 system command.
+    out property <int> context-kind: root.mask-mode ? (root.mask-card.generated || root.mask-action == 3 || root.mask-action == 4 ? 7 : 6) : root.answer-selected ? 5 : !root.has-selected ? 0 : root.rows[root.selected].window-cmd >= 0 ? 8 : root.rows[root.selected].sys-cmd >= 0 ? 9 : root.rows[root.selected].store ? 2 : root.rows[root.selected].is-app ? 1 : root.rows[root.selected].is-dir ? 4 : 3;
+    property <string> context-text: root.context-kind == 1 ? @tr("App") : root.context-kind == 2 ? @tr("Store") : root.context-kind == 3 ? @tr("File") : root.context-kind == 4 ? @tr("Folder") : root.context-kind == 5 ? @tr("Result") : root.context-kind == 6 ? @tr("Mask") : root.context-kind == 7 ? @tr("Generator") : root.context-kind == 8 ? @tr("Window") : root.context-kind == 9 ? @tr("System") : "";
+    property <bool> has-panel: !root.mask-mode && !root.answer-selected && root.has-selected;
+    property <bool> can-copy-path: root.has-panel && !root.rows[root.selected].store && root.rows[root.selected].window-cmd < 0 && root.rows[root.selected].sys-cmd < 0;
+    property <bool> can-admin: root.has-panel && root.rows[root.selected].is-app && !root.rows[root.selected].store;
+    property <string> primary-label: root.mask-mode ? (root.mask-action == 1 ? @tr("Copy") : root.mask-action == 2 || root.mask-action == 4 ? @tr("Choose") : root.mask-action == 3 ? @tr("Generate again") : "") : root.answer-selected ? @tr("Copy") : !root.has-selected ? "" : root.context-kind == 8 ? @tr("Apply") : root.context-kind == 9 ? (root.armed-cmd >= 0 ? @tr("Confirm") : @tr("Run")) : root.enter-reveals && !root.rows[root.selected].store ? @tr("Show in folder") : @tr("Open");
 
     callback dismissed();
     callback query-edited(string);
+    callback chip-removed();
     callback filter-changed(int);
     callback step(int);
     callback select(int);
-    callback activate(int, bool);
+    // The bool arguments: Ctrl was held, the key was auto-repeating.
+    callback activate(int, bool, bool);
     callback read(int);
     callback open-settings();
     callback select-answer();
     callback copy-answer();
     callback toggle-favorite(int);
     callback remove-suggestion(int);
+    callback copy-path(int);
+    callback open-admin(int);
+    callback actions-requested();
+    callback panel-filter-edited(string);
+    callback panel-run(int);
 
     property <length> row-height: 36px;
-    property <string> open-text: @tr("open");
-    property <string> reveal-text: @tr("open location");
+    // The selection slides while the keyboard moves it; any other change lands at once.
+    property <bool> keyboard;
+    property <int> previous-selected: -1;
+    property <length> selection-top;
+    property <bool> armed-row: root.has-selected && root.armed-cmd >= 0 && root.rows[root.selected].sys-cmd == root.armed-cmd;
+    property <bool> mask-selected: root.selected >= 0 && root.selected < root.mask-rows.length && !root.mask-rows[root.selected].header;
     property <string> status-text: root.service-unavailable ? @tr("search service stopped") : root.status-indexing != "" ? @tr("indexing {0}", root.status-indexing) : root.status-failed != "" ? @tr("unavailable: {0}", root.status-failed) : root.status-ready-letters != "" ? @tr("{0} · {1} items", root.status-ready-letters, root.status-ready-total) : "";
 
     public function reset() {
+        root.panel-open = false;
         root.query = "";
+        root.command-chip = "";
         root.filter = 0;
         root.expanded = false;
         input.focus();
@@ -492,6 +902,49 @@ export component Popup inherits Window {
 
     public function cursor-to(offset: int) {
         input.cursor-to(offset);
+    }
+
+    public function close-panel() {
+        if root.panel-open {
+            root.panel-open = false;
+            input.focus();
+        }
+    }
+
+    // 0 path copied, 1 name copied, 2 window not moved, 3 recycle bin empty, 4 command failed.
+    public function show-toast(kind: int) {
+        bar.show-toast(kind == 0 ? @tr("Path copied") : kind == 1 ? @tr("Name copied") : kind == 2 ? @tr("Could not move this window") : kind == 3 ? @tr("The recycle bin is already empty") : @tr("Could not run this command"));
+    }
+
+    function open-panel() {
+        if root.has-panel && !root.panel-open {
+            root.actions-requested();
+            root.panel-open = true;
+        }
+    }
+
+    changed rows => {
+        root.close-panel();
+    }
+
+    changed selected => {
+        if root.previous-selected < 0 || root.selected < 0 {
+            root.keyboard = false;
+        }
+        root.previous-selected = root.selected;
+        root.close-panel();
+    }
+
+    changed query => {
+        root.close-panel();
+    }
+
+    changed command-chip => {
+        root.close-panel();
+    }
+
+    changed filter => {
+        root.close-panel();
     }
 
     function set-filter(value: int) {
@@ -519,16 +972,33 @@ export component Popup inherits Window {
 
     FocusScope {
         capture-key-pressed(event) => {
+            if root.panel-open {
+                if event.text == Key.Escape {
+                    root.close-panel();
+                    return accept;
+                }
+                return reject;
+            }
             if event.text == Key.Escape {
                 root.dismissed();
                 return accept;
             }
+            if event.text == Key.Backspace && root.command-chip != "" && input.cursor-offset == 0 && input.anchor-offset == 0 {
+                root.chip-removed();
+                return accept;
+            }
             if event.text == Key.DownArrow {
+                root.keyboard = true;
                 root.step(1);
                 return accept;
             }
             if event.text == Key.UpArrow {
+                root.keyboard = true;
                 root.step(-1);
+                return accept;
+            }
+            if event.text == Key.Return && event.modifiers.control && event.modifiers.shift && root.can-admin {
+                root.open-admin(root.selected);
                 return accept;
             }
             if event.text == Key.Return {
@@ -539,7 +1009,7 @@ export component Popup inherits Window {
                 } else if event.modifiers.shift {
                     root.read(root.selected);
                 } else {
-                    root.activate(root.selected, event.modifiers.control);
+                    root.activate(root.selected, event.modifiers.control, event.repeat);
                 }
                 return accept;
             }
@@ -551,8 +1021,16 @@ export component Popup inherits Window {
                 root.set-filter(root.next-filter(3));
                 return accept;
             }
-            if (event.text == "d" || event.text == "D") && event.modifiers.control && !root.mask-mode && !root.answer-selected {
+            if (event.text == "d" || event.text == "D") && event.modifiers.control && !root.mask-mode && !root.answer-selected && root.context-kind != 8 && root.context-kind != 9 {
                 root.toggle-favorite(root.selected);
+                return accept;
+            }
+            if event.modifiers.control && (event.text == "k" || event.text == "K") {
+                root.open-panel();
+                return accept;
+            }
+            if event.modifiers.control && event.modifiers.shift && !event.modifiers.alt && (event.text == "c" || event.text == "C") && root.can-copy-path {
+                root.copy-path(root.selected);
                 return accept;
             }
             if event.text == "," && event.modifiers.control {
@@ -583,12 +1061,20 @@ export component Popup inherits Window {
                     color: Tokens.action;
                     vertical-alignment: center;
                 }
+                if root.command-chip != "": VerticalLayout {
+                    alignment: center;
+                    CommandChip {
+                        word: root.command-chip;
+                        kind: root.chip-kind;
+                    }
+                }
                 input := TextField {
                     horizontal-stretch: 1;
                     height: 34px;
                     mono: true;
                     font-size: Tokens.size-search;
-                    placeholder: @tr("type to search");
+                    font-weight: Tokens.weight-search;
+                    placeholder: root.command-chip == "" ? @tr("type to search") : root.chip-kind == 0 ? @tr("text, or ↓ to pick from the history") : root.chip-kind == 1 ? @tr("mask name and text") : @tr("generator name and quantity");
                     text <=> root.query;
                     edited(text) => {
                         root.query-edited(text);
@@ -597,32 +1083,37 @@ export component Popup inherits Window {
             }
 
             TabBar {
-                TabItem {
-                    text: @tr("All");
-                    active: root.filter == 0;
-                    clicked => {
-                        root.set-filter(0);
+                TabRail {
+                    TabItem {
+                        text: @tr("All");
+                        active: root.filter == 0;
+                        clicked => {
+                            root.set-filter(0);
+                        }
                     }
-                }
-                if root.show-apps: TabItem {
-                    text: @tr("Apps");
-                    active: root.filter == 1;
-                    clicked => {
-                        root.set-filter(1);
+                    if root.show-apps: TabItem {
+                        text: @tr("Apps");
+                        active: root.filter == 1;
+                        count: root.apps-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.apps-count > 999 ? "999+" : "" + root.apps-count;
+                        clicked => {
+                            root.set-filter(1);
+                        }
                     }
-                }
-                if root.show-files: TabItem {
-                    text: @tr("Files");
-                    active: root.filter == 2;
-                    clicked => {
-                        root.set-filter(2);
+                    if root.show-files: TabItem {
+                        text: @tr("Files");
+                        active: root.filter == 2;
+                        count: root.files-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.files-count > 999 ? "999+" : "" + root.files-count;
+                        clicked => {
+                            root.set-filter(2);
+                        }
                     }
-                }
-                if root.show-folders: TabItem {
-                    text: @tr("Folders");
-                    active: root.filter == 3;
-                    clicked => {
-                        root.set-filter(3);
+                    if root.show-folders: TabItem {
+                        text: @tr("Folders");
+                        active: root.filter == 3;
+                        count: root.folders-count < 0 || root.mask-mode || root.query.is-empty ? "" : root.folders-count > 999 ? "999+" : "" + root.folders-count;
+                        clicked => {
+                            root.set-filter(3);
+                        }
                     }
                 }
                 Rectangle {
@@ -639,6 +1130,7 @@ export component Popup inherits Window {
 
             if root.expanded: Rectangle {
                 height: 372px;
+                opacity: root.enter-alpha;
 
                 if root.has-answer: AnswerCard {
                     y: 0px;
@@ -678,10 +1170,17 @@ export component Popup inherits Window {
                     }
                 }
 
+                if root.banner-height > 0px: HomeBanner {
+                    x: 14px;
+                    y: 2px;
+                    width: parent.width - 28px;
+                    hour: root.hour;
+                }
+
                 if root.rows.length > 0 || root.mask-rows.length > 0: Rectangle {
-                    y: root.answer-height;
+                    y: root.answer-height + root.banner-height;
                     width: parent.width;
-                    height: parent.height - root.answer-height;
+                    height: parent.height - root.answer-height - root.banner-height;
                     list := Flickable {
                         property <int> current: root.selected;
                         property <length> current-top: 4px + self.current * root.row-height + self.content-y;
@@ -700,6 +1199,7 @@ export component Popup inherits Window {
                         }
 
                         changed current => {
+                            let before = self.content-y;
                             if self.current <= 1 {
                                 self.content-y = 0;
                             } else if self.current-top < 0 {
@@ -707,6 +1207,19 @@ export component Popup inherits Window {
                             } else if self.current-top + root.row-height > self.height {
                                 self.content-y -= self.current-top + root.row-height - self.height;
                             }
+                            if self.content-y != before {
+                                root.keyboard = false;
+                            }
+                        }
+
+                        SelectionSlide {
+                            x: 8px;
+                            width: list.width - 16px;
+                            height: root.row-height;
+                            top: root.selection-top;
+                            slide: root.keyboard;
+                            shown: root.has-selected || root.mask-selected;
+                            armed: root.armed-row;
                         }
 
                         rows-layout := VerticalLayout {
@@ -716,15 +1229,36 @@ export component Popup inherits Window {
                             for row[index] in root.rows: ResultItem {
                                 height: root.row-height;
                                 item: row;
+                                window-title: root.window-title;
                                 selected: index == root.selected;
+                                slide: root.keyboard;
+                                armed: index == root.selected && root.armed-cmd >= 0 && row.sys-cmd == root.armed-cmd;
+                                changed selected => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                changed y => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                init => {
+                                    root.keyboard = false;
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
                                 clicked => {
+                                    root.keyboard = false;
                                     root.select(index);
                                 }
                                 double-clicked => {
-                                    root.activate(index, false);
+                                    root.activate(index, false, false);
                                 }
                                 hovered => {
                                     if index != root.selected {
+                                        root.keyboard = false;
                                         root.select(index);
                                     }
                                 }
@@ -739,14 +1273,33 @@ export component Popup inherits Window {
                                 height: root.row-height;
                                 item: row;
                                 selected: index == root.selected;
+                                slide: root.keyboard;
+                                changed selected => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                changed y => {
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
+                                init => {
+                                    root.keyboard = false;
+                                    if self.selected {
+                                        root.selection-top = self.y;
+                                    }
+                                }
                                 clicked => {
+                                    root.keyboard = false;
                                     root.select(index);
                                 }
                                 double-clicked => {
-                                    root.activate(index, false);
+                                    root.activate(index, false, false);
                                 }
                                 hovered => {
                                     if index != root.selected && row.kind != 3 {
+                                        root.keyboard = false;
                                         root.select(index);
                                     }
                                 }
@@ -765,8 +1318,9 @@ export component Popup inherits Window {
 
                 if root.rows.length == 0 && !root.searching && !root.has-answer && !root.mask-mode: EmptyState {
                     art: Tokens.art-search;
-                    title: @tr("nothing for “{0}”", root.query);
-                    hint: @tr("Check the categories and ignored folders in Settings › Search.");
+                    art-size: 92px;
+                    title: @tr("Nothing found for «{0}»", root.empty-query);
+                    hint: root.filter == 0 ? @tr("Use part of the name, or C:\\folder\\ to search inside a folder") : @tr("Try the All tab (Tab)");
                 }
 
                 if root.mask-mode && root.mask-rows.length == 0 && !root.has-mask-card: Text {
@@ -777,12 +1331,36 @@ export component Popup inherits Window {
                     color: Tokens.muted;
                     horizontal-alignment: center;
                 }
+
+                if root.panel-open: ActionPanel {
+                    title: root.panel-title;
+                    rows: root.panel-rows;
+                    filter-edited(text) => {
+                        root.panel-filter-edited(text);
+                    }
+                    run(index) => {
+                        root.close-panel();
+                        root.panel-run(index);
+                    }
+                    dismiss => {
+                        root.close-panel();
+                    }
+                }
             }
 
-            Footer {
-                hints: root.mask-mode ? root.mask-hints : root.answer-selected ? @tr("enter copy result · esc close") : root.selected-suggested ? @tr("{0} · del remove", root.base-hints) : root.selected-readable ? @tr("{0} · shift enter read", root.base-hints) : root.base-hints;
+            bar := ActionBar {
+                opacity: root.enter-alpha;
+                context: root.context-text;
                 status: root.status-text;
-                status-color: root.service-unavailable || root.status-failed != "" ? Tokens.warn-text : Tokens.muted;
+                status-kind: root.service-unavailable || root.status-failed != "" ? 1 : 0;
+                primary-label: root.primary-label;
+                confirming: root.armed-cmd >= 0 && root.context-kind == 9;
+                primary-keys: ["↵"];
+                has-panel: root.has-panel;
+                panel-open: root.panel-open;
+                actions-clicked => {
+                    root.open-panel();
+                }
             }
         }
     }

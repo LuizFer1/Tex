@@ -224,7 +224,7 @@ export component ReaderWindow inherits Window {
     no-frame: true;
     min-width: 420px;
     min-height: 320px;
-    background: Tokens.paper;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
     forward-focus: keys;
 
@@ -615,6 +615,19 @@ export component ReaderWindow inherits Window {
                 }
 
                 if root.banner != 0: Rectangle {
+                    // True until `init` has read `alpha` once, so it can then animate to 1.
+                    property <bool> entering: true;
+                    property <float> alpha: self.entering ? 0 : 1;
+                    animate alpha {
+                        duration: self.entering ? 0ms : Tokens.motion;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
+                    init => {
+                        if self.alpha >= 0 {
+                            self.entering = false;
+                        }
+                    }
+                    opacity: self.alpha;
                     background: Tokens.banner;
                     HorizontalLayout {
                         padding: 8px;
@@ -697,6 +710,11 @@ export component ReaderWindow inherits Window {
                 Rectangle {
                     visible: root.searching;
                     height: root.searching ? search-row.preferred-height : 0px;
+                    opacity: root.searching ? 1 : 0;
+                    animate opacity {
+                        duration: root.searching ? Tokens.motion : 0ms;
+                        easing: cubic-bezier(0.2, 0, 0, 1);
+                    }
                     background: Tokens.paper-2;
                     search-row := HorizontalLayout {
                         padding: 8px;
@@ -730,7 +748,7 @@ export component ReaderWindow inherits Window {
                             property <bool> is-target: index == root.jump-target;
                             property <bool> in-view: self.y + blocks-list.content-y + self.height > 0px && self.y + blocks-list.content-y < blocks-list.visible-height;
                             height: view.preferred-height;
-                            background: index == root.current-row ? Tokens.selection : transparent;
+                            background: index == root.current-row ? Tokens.highlight-row : transparent;
                             init => {
                                 if self.is-target {
                                     root.reveal-block(self.y);
@@ -759,7 +777,7 @@ export component ReaderWindow inherits Window {
                             property <bool> is-target: index == root.jump-target;
                             width: lines-list.content-width;
                             height: line-text.preferred-height;
-                            background: index == root.current-row ? Tokens.selection : transparent;
+                            background: index == root.current-row ? Tokens.highlight-row : transparent;
                             init => {
                                 if self.is-target {
                                     root.reveal-line(self.y);

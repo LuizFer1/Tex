@@ -26,13 +26,16 @@ use windows_sys::Win32::System::SystemServices::LOCALE_NAME_MAX_LENGTH;
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongW, IsIconic, IsWindow,
-    IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LockSetForegroundWindow, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX,
-    WS_SYSMENU,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongW, HWND_TOPMOST,
+    IsIconic, IsWindow, IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LockSetForegroundWindow,
+    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongW, SetWindowPos,
+    SystemParametersInfoW, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SIZEBOX, WS_SYSMENU,
 };
 
 use crate::WorkArea;
@@ -70,7 +73,8 @@ pub fn work_area_under_cursor() -> Option<WorkArea> {
 }
 
 /// Clips a window to a tab on its top-left above a body whose other three corners are
-/// rounded, so the area beside the tab is not part of the window. Physical pixels.
+/// rounded, so the area beside the tab is not part of the window. The tab's two top corners
+/// use `tab_radius` and the body's three round corners use `body_radius`. Physical pixels.
 ///
 /// A window with a region is no longer drawn by DWM, so Windows would paint the classic
 /// caption of a captioned window over its content; the caption styles are removed first.
@@ -81,9 +85,76 @@ pub fn shape_tabbed_window(
     height: i32,
     tab_width: i32,
     tab_height: i32,
-    radius: i32,
+    tab_radius: i32,
+    body_radius: i32,
 ) {
+    let tab_diameter = tab_radius * 2;
+    let body_diameter = body_radius * 2;
+    remove_caption(window);
+    unsafe {
+        let shape = CreateRoundRectRgn(
+            0,
+            tab_height,
+            width + 1,
+            height + 1,
+            body_diameter,
+            body_diameter,
+        );
+        let corner = CreateRectRgn(0, tab_height, body_radius + 1, tab_height + body_radius + 1);
+        let tab = CreateRoundRectRgn(
+            0,
+            0,
+            tab_width + 1,
+            tab_height + tab_diameter,
+            tab_diameter,
+            tab_diameter,
+        );
+        CombineRgn(shape, shape, corner, RGN_OR);
+        CombineRgn(shape, shape, tab, RGN_OR);
+        DeleteObject(corner);
+        DeleteObject(tab);
+        if SetWindowRgn(window as HWND, shape, 1) == 0 {
+            DeleteObject(shape);
+        }
+    }
+}
+
+/// Clips a window to a pill: a rectangle whose corners have `radius`. Physical pixels. Like
+/// [`shape_tabbed_window`], call it after every show.
+pub fn shape_round_window(window: isize, width: i32, height: i32, radius: i32) {
+    remove_caption(window);
     let diameter = radius * 2;
+    unsafe {
+        let shape = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+        if SetWindowRgn(window as HWND, shape, 1) == 0 {
+            DeleteObject(shape);
+        }
+    }
+}
+
+/// Makes a shown window passive: it is never activated, stays out of the taskbar and Alt+Tab,
+/// sits above every other window and lets clicks through. The window must have been created
+/// inactive, since winit activates it otherwise.
+pub fn hud_style(window: isize) {
+    unsafe {
+        let hwnd = window as HWND;
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let passive =
+            style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT;
+        SetWindowLongW(hwnd, GWL_EXSTYLE, passive as i32);
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE,
+        );
+    }
+}
+
+fn remove_caption(window: isize) {
     unsafe {
         let style = GetWindowLongW(window as HWND, GWL_STYLE) as u32;
         let captionless = (style
@@ -100,23 +171,6 @@ pub fn shape_tabbed_window(
                 0,
                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
-        }
-        let shape = CreateRoundRectRgn(0, tab_height, width + 1, height + 1, diameter, diameter);
-        let corner = CreateRectRgn(0, tab_height, radius + 1, tab_height + radius + 1);
-        let tab = CreateRoundRectRgn(
-            0,
-            0,
-            tab_width + 1,
-            tab_height + diameter,
-            diameter,
-            diameter,
-        );
-        CombineRgn(shape, shape, corner, RGN_OR);
-        CombineRgn(shape, shape, tab, RGN_OR);
-        DeleteObject(corner);
-        DeleteObject(tab);
-        if SetWindowRgn(window as HWND, shape, 1) == 0 {
-            DeleteObject(shape);
         }
     }
 }
@@ -191,7 +245,7 @@ pub fn primary_work_area() -> Option<WorkArea> {
     monitor_work_area(unsafe { MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY) })
 }
 
-fn monitor_work_area(monitor: HMONITOR) -> Option<WorkArea> {
+pub(crate) fn monitor_work_area(monitor: HMONITOR) -> Option<WorkArea> {
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
     info.cbSize = size_of::<MONITORINFO>() as u32;
     if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
@@ -230,6 +284,20 @@ pub fn open_path(path: &str) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Opens `path` with the `runas` verb, which asks for administrator rights. False when the
+/// user declines the prompt or Windows cannot run it.
+pub fn open_path_as_admin(path: &str) -> bool {
+    let operation = wide("runas");
+    let file = wide(path);
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOASYNC;
+    info.lpVerb = operation.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.nShow = SW_SHOWNORMAL;
+    unsafe { ShellExecuteExW(&mut info) != 0 }
 }
 
 /// Opens Explorer on the folder that contains `path`, with the item selected.
@@ -276,6 +344,20 @@ pub fn system_uses_dark_theme() -> bool {
         )
     };
     status == 0 && light == 0
+}
+
+/// Whether Windows plays animations in windows ("Show animations in Windows"). True when it cannot tell.
+pub fn system_animations() -> bool {
+    let mut on: i32 = 1;
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            (&mut on as *mut i32).cast(),
+            0,
+        )
+    };
+    read == 0 || on != 0
 }
 
 /// A wall-clock time in the user's time zone.

@@ -1,8 +1,11 @@
 use tex_ipc::{Hit, VolumeState, VolumeStatus};
-use tex_platform::StoreApp;
+use tex_platform::{LocalTime, StoreApp};
+
+use crate::history::days_since_epoch;
 
 use crate::favorites::Favorite;
 use crate::store::display_name;
+use crate::{sys_cmd, window_cmd};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -11,6 +14,8 @@ pub enum Category {
     Files,
     Favorites,
     Suggestions,
+    Window,
+    System,
 }
 
 impl Category {
@@ -21,6 +26,8 @@ impl Category {
             Category::Files => 2,
             Category::Favorites => 3,
             Category::Suggestions => 4,
+            Category::Window => 5,
+            Category::System => 6,
         }
     }
 }
@@ -35,12 +42,107 @@ pub enum Row {
         is_dir: bool,
         is_app: bool,
     },
+    /// A window command: its title in the interface language and the name in the other one.
+    Window {
+        command: window_cmd::Command,
+        name: String,
+        hint: String,
+    },
+    /// A system command, named like a window command.
+    System {
+        command: sys_cmd::Command,
+        name: String,
+        hint: String,
+    },
 }
 
 impl Row {
     pub fn is_item(&self) -> bool {
-        matches!(self, Row::Item { .. })
+        !matches!(self, Row::Header(_))
     }
+}
+
+/// Whether the window commands may show: the setting is on, the All tab is open, a window was in
+/// front when the popup opened and the query is not a mask or generator command.
+pub fn window_available(
+    enabled: bool,
+    all_tab: bool,
+    has_target: bool,
+    command_mode: bool,
+) -> bool {
+    enabled && all_tab && has_target && !command_mode
+}
+
+/// Whether the system commands may show: the setting is on, the All tab is open and the query is
+/// not a mask or generator command.
+pub fn system_available(enabled: bool, all_tab: bool, command_mode: bool) -> bool {
+    enabled && all_tab && !command_mode
+}
+
+/// Adds the window commands that fit `query` to `rows`; see [`with_commands`].
+pub fn with_window(rows: Vec<Row>, query: &str, english: bool, available: bool) -> Vec<Row> {
+    with_commands(rows, query, english, available, None)
+}
+
+/// Adds the window commands (when `windows`) and the system commands (when `system` holds whether
+/// hibernation is allowed) that fit `query` to `rows`; their rows are not counted in the search
+/// limit. A group with any command matched by its whole name, or the keyword, goes on top, those
+/// commands first, the system group before the window one; otherwise it goes after the favorites
+/// and apps, before folders and files, the system group before the window one.
+pub fn with_commands(
+    rows: Vec<Row>,
+    query: &str,
+    english: bool,
+    windows: bool,
+    system: Option<bool>,
+) -> Vec<Row> {
+    let mut windows_found = if windows {
+        window_cmd::matching(query)
+    } else {
+        Vec::new()
+    };
+    let mut system_found =
+        system.map_or_else(Vec::new, |hibernate| sys_cmd::matching(query, hibernate));
+    windows_found.sort_by_key(|(_, matched)| !matched.full);
+    system_found.sort_by_key(|(_, matched)| !matched.full);
+    let mut groups: Vec<(bool, Vec<Row>)> = Vec::new();
+    if let Some((_, first)) = system_found.first().copied() {
+        let mut group = vec![Row::Header(Category::System)];
+        group.extend(system_found.into_iter().map(|(command, _)| Row::System {
+            command,
+            name: command.title(english),
+            hint: command.hint(english).to_owned(),
+        }));
+        groups.push((first.full, group));
+    }
+    if let Some((_, first)) = windows_found.first().copied() {
+        let mut group = vec![Row::Header(Category::Window)];
+        group.extend(windows_found.into_iter().map(|(command, _)| Row::Window {
+            command,
+            name: command.title(english),
+            hint: command.hint(english).to_owned(),
+        }));
+        groups.push((first.full, group));
+    }
+    place(rows, groups)
+}
+
+/// Puts each command group, given as (goes on top, rows), in `rows`: the ones that go on top first,
+/// the others after the favorites and apps, before folders and files, each in the order given.
+fn place(rows: Vec<Row>, groups: Vec<(bool, Vec<Row>)>) -> Vec<Row> {
+    if groups.is_empty() {
+        return rows;
+    }
+    let (top, rest): (Vec<_>, Vec<_>) = groups.into_iter().partition(|(on_top, _)| *on_top);
+    let at = rows
+        .iter()
+        .position(|row| matches!(row, Row::Header(Category::Folders | Category::Files)))
+        .unwrap_or(rows.len());
+    let mut out: Vec<Row> = top.into_iter().flat_map(|(_, group)| group).collect();
+    out.extend(rows[..at].iter().cloned());
+    out.extend(rest.into_iter().flat_map(|(_, group)| group));
+    out.extend(rows[at..].iter().cloned());
+    out
 }
 
 /// Groups hits under apps, folders and files, keeping the service's order inside each group.
@@ -132,6 +234,7 @@ pub fn suggested_flags(rows: &[Row]) -> Vec<bool> {
                 false
             }
             Row::Item { .. } => inside,
+            Row::Window { .. } | Row::System { .. } => false,
         })
         .collect()
 }
@@ -346,13 +449,39 @@ pub fn file_icon(name: &str) -> FileIcon {
     }
 }
 
-/// The last three folders after "…\", or the path as is when it has three or fewer.
+/// The drive and the last two folders (`C:\…\Financeiro\2026`), or the path as is when it has
+/// three parts or fewer.
 pub fn short_path(folder: &str) -> String {
     let parts: Vec<&str> = folder.split('\\').filter(|part| !part.is_empty()).collect();
-    if parts.len() <= 4 {
+    if parts.len() <= 3 {
         return folder.to_string();
     }
-    format!("…\\{}", parts[parts.len() - 3..].join("\\"))
+    format!("{}\\…\\{}", parts[0], parts[parts.len() - 2..].join("\\"))
+}
+
+/// How long ago a file changed, as `(kind, value)` for Slint to write: 0 unknown, 1 now,
+/// 2 minutes, 3 hours, 4 yesterday, 5 days, 6 same year (`month * 100 + day`), 7 older
+/// (`year * 100 + month`). A time in the future counts as now.
+pub fn age(now_ms: i64, modified_ms: i64, local: fn(i64) -> LocalTime) -> (i32, i32) {
+    let elapsed = now_ms.saturating_sub(modified_ms);
+    if elapsed < 60_000 {
+        return (1, 0);
+    }
+    if elapsed < 3_600_000 {
+        return (2, (elapsed / 60_000) as i32);
+    }
+    if elapsed < 86_400_000 {
+        return (3, (elapsed / 3_600_000) as i32);
+    }
+    let now = local(now_ms);
+    let then = local(modified_ms);
+    let gap = days_since_epoch(now) - days_since_epoch(then);
+    match gap {
+        ..=1 => (4, 0),
+        2..=6 => (5, gap as i32),
+        _ if now.year == then.year => (6, i32::from(then.month) * 100 + i32::from(then.day)),
+        _ => (7, i32::from(then.year) * 100 + i32::from(then.month)),
+    }
 }
 
 /// For each row, the number of items in its group when it is a header, 0 otherwise.
@@ -364,7 +493,59 @@ pub fn header_counts(rows: &[Row]) -> Vec<usize> {
                 .iter()
                 .take_while(|row| row.is_item())
                 .count(),
-            Row::Item { .. } => 0,
+            Row::Item { .. } | Row::Window { .. } | Row::System { .. } => 0,
+        })
+        .collect()
+}
+
+/// How many results each category has for the query: the tab numbers and, minus the favorites
+/// that show in their own group, the totals the group headers compare their rows with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub apps: u32,
+    pub folders: u32,
+    pub files: u32,
+}
+
+impl Totals {
+    /// The service's counts plus the Store apps `store::extra_apps` found.
+    pub fn new(counts: tex_ipc::Counts, store_apps: u32) -> Self {
+        Self {
+            apps: counts.apps + store_apps,
+            folders: counts.folders,
+            files: counts.files,
+        }
+    }
+
+    pub fn without_favorites(mut self, favorites: &[&Favorite]) -> Self {
+        for favorite in favorites {
+            let total = if favorite.is_app {
+                &mut self.apps
+            } else if favorite.is_dir {
+                &mut self.folders
+            } else {
+                &mut self.files
+            };
+            *total = total.saturating_sub(1);
+        }
+        self
+    }
+}
+
+/// For each row, the category total when it is the header of apps, folders or files and the total
+/// is more than the rows of its group, 0 otherwise.
+pub fn header_totals(rows: &[Row], totals: Totals) -> Vec<usize> {
+    let shown = header_counts(rows);
+    rows.iter()
+        .zip(shown)
+        .map(|(row, shown)| {
+            let total = match row {
+                Row::Header(Category::Apps) => totals.apps,
+                Row::Header(Category::Folders) => totals.folders,
+                Row::Header(Category::Files) => totals.files,
+                _ => return 0,
+            } as usize;
+            if total > shown { total } else { 0 }
         })
         .collect()
 }
@@ -400,6 +581,51 @@ pub fn readable(name: &str, is_dir: bool, is_app: bool, viewer_exts: &[String]) 
 mod tests {
     use super::*;
     use tex_ipc::VolumeState;
+
+    /// Fails to compile when a category is added, so the icon test below is extended with it.
+    fn every_category(category: Category) -> [Category; 7] {
+        match category {
+            Category::Apps
+            | Category::Folders
+            | Category::Files
+            | Category::Favorites
+            | Category::Suggestions
+            | Category::Window
+            | Category::System => [
+                Category::Apps,
+                Category::Folders,
+                Category::Files,
+                Category::Favorites,
+                Category::Suggestions,
+                Category::Window,
+                Category::System,
+            ],
+        }
+    }
+
+    #[test]
+    fn every_category_has_an_icon() {
+        let icons = include_str!("../ui/kit/icon.slint");
+        let start = icons
+            .find("function category(")
+            .expect("Icons.category exists");
+        let body = &icons[start..];
+        let body = &body[..body.find("/// Same order").unwrap_or(body.len())];
+        let categories = every_category(Category::Apps);
+        for category in categories {
+            let last = category == Category::System;
+            let found = if last {
+                body.contains("return self.power;")
+            } else {
+                body.contains(&format!("if kind == {} {{", category.index()))
+            };
+            assert!(found, "{category:?} has no icon");
+        }
+        let mut indexes: Vec<i32> = categories.iter().map(|c| c.index()).collect();
+        indexes.sort_unstable();
+        indexes.dedup();
+        assert_eq!(indexes.len(), categories.len());
+    }
 
     #[test]
     fn answer_card_comes_before_the_rows() {
@@ -658,17 +884,119 @@ mod tests {
     }
 
     #[test]
-    fn short_path_keeps_the_last_three_folders() {
+    fn short_path_keeps_the_drive_and_the_last_two_folders() {
         assert_eq!(
             short_path(r"C:\Users\ana\Documents\Work\2026"),
-            r"…\Documents\Work\2026"
+            r"C:\…\Work\2026"
+        );
+        assert_eq!(
+            short_path(r"C:\Users\ana\Financeiro\2026\"),
+            r"C:\…\Financeiro\2026"
         );
         assert_eq!(
             short_path(r"C:\Program Files\Steam"),
             r"C:\Program Files\Steam"
         );
+        assert_eq!(short_path(r"C:\a\b\c"), r"C:\…\b\c");
         assert_eq!(short_path(r"D:\"), r"D:\");
-        assert_eq!(short_path(r"C:\a\b\c\"), r"C:\a\b\c\");
+        assert_eq!(short_path(r"C:\a\b\"), r"C:\a\b\");
+    }
+
+    fn utc(ms: i64) -> LocalTime {
+        let days = ms.div_euclid(86_400_000);
+        let rest = ms.rem_euclid(86_400_000);
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let day_of_era = z - era * 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let shifted = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+        let month = if shifted < 10 {
+            shifted + 3
+        } else {
+            shifted - 9
+        };
+        let year = year_of_era + era * 400 + i64::from(month <= 2);
+        LocalTime {
+            year: year as u16,
+            month: month as u8,
+            day: day as u8,
+            hour: (rest / 3_600_000) as u8,
+            minute: (rest / 60_000 % 60) as u8,
+        }
+    }
+
+    fn at(year: u16, month: u8, day: u8, hour: u8, minute: u8) -> i64 {
+        let time = LocalTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+        };
+        days_since_epoch(time) * 86_400_000
+            + i64::from(hour) * 3_600_000
+            + i64::from(minute) * 60_000
+    }
+
+    #[test]
+    fn utc_helper_round_trips() {
+        let ms = at(2026, 12, 19, 13, 45);
+        assert_eq!(
+            utc(ms),
+            LocalTime {
+                year: 2026,
+                month: 12,
+                day: 19,
+                hour: 13,
+                minute: 45
+            }
+        );
+    }
+
+    #[test]
+    fn age_counts_minutes_hours_and_days() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, now, utc), (1, 0));
+        assert_eq!(age(now, now - 59_000, utc), (1, 0));
+        assert_eq!(age(now, now - 60_000, utc), (2, 1));
+        assert_eq!(age(now, now - 59 * 60_000, utc), (2, 59));
+        assert_eq!(age(now, at(2026, 12, 19, 13, 0), utc), (3, 2));
+        assert_eq!(age(now, at(2026, 12, 18, 15, 1), utc), (3, 23));
+        assert_eq!(age(now, at(2026, 12, 18, 15, 0), utc), (4, 0));
+        assert_eq!(age(now, at(2026, 12, 18, 2, 0), utc), (4, 0));
+        assert_eq!(age(now, at(2026, 12, 16, 20, 0), utc), (5, 3));
+        assert_eq!(age(now, at(2026, 12, 13, 8, 0), utc), (5, 6));
+    }
+
+    #[test]
+    fn age_names_the_date_after_a_week() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, at(2026, 12, 12, 8, 0), utc), (6, 1212));
+        assert_eq!(age(now, at(2026, 6, 12, 8, 0), utc), (6, 612));
+        assert_eq!(age(now, at(2026, 1, 1, 0, 0), utc), (6, 101));
+        assert_eq!(age(now, at(2025, 12, 25, 8, 0), utc), (7, 202_512));
+        assert_eq!(age(now, at(2020, 3, 1, 8, 0), utc), (7, 202_003));
+    }
+
+    #[test]
+    fn age_crosses_the_new_year() {
+        let now = at(2027, 1, 2, 10, 0);
+        assert_eq!(age(now, at(2026, 12, 31, 8, 0), utc), (5, 2));
+        assert_eq!(age(now, at(2026, 12, 27, 9, 0), utc), (5, 6));
+        assert_eq!(age(now, at(2026, 12, 26, 9, 0), utc), (7, 202_612));
+        let now = at(2027, 1, 1, 0, 30);
+        assert_eq!(age(now, at(2026, 12, 31, 23, 50), utc), (2, 40));
+        assert_eq!(age(now, at(2026, 12, 31, 0, 10), utc), (4, 0));
+    }
+
+    #[test]
+    fn age_treats_the_future_as_now() {
+        let now = at(2026, 12, 19, 15, 0);
+        assert_eq!(age(now, now + 5_000, utc), (1, 0));
+        assert_eq!(age(now, at(2027, 5, 1, 0, 0), utc), (1, 0));
     }
 
     #[test]
@@ -697,7 +1025,9 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 Row::Header(category) => format!("#{}", category.index()),
-                Row::Item { name, .. } => name.clone(),
+                Row::Item { name, .. } | Row::Window { name, .. } | Row::System { name, .. } => {
+                    name.clone()
+                }
             })
             .collect()
     }
@@ -803,6 +1133,78 @@ mod tests {
     }
 
     #[test]
+    fn headers_show_the_category_total_only_when_it_is_larger() {
+        let item = || Row::Item {
+            name: String::new(),
+            folder: String::new(),
+            path: String::new(),
+            is_dir: false,
+            is_app: false,
+        };
+        let rows = vec![
+            Row::Header(Category::Favorites),
+            item(),
+            Row::Header(Category::Apps),
+            item(),
+            Row::Header(Category::Folders),
+            item(),
+            item(),
+            Row::Header(Category::Files),
+            item(),
+            Row::Header(Category::Window),
+            item(),
+        ];
+        let totals = Totals {
+            apps: 1,
+            folders: 37,
+            files: 340,
+        };
+        assert_eq!(
+            header_totals(&rows, totals),
+            [0, 0, 0, 0, 37, 0, 0, 340, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn totals_add_the_store_and_leave_out_the_favorites() {
+        let favorite = |is_dir, is_app| Favorite {
+            path: String::new(),
+            name: String::new(),
+            is_dir,
+            is_app,
+        };
+        let totals = Totals::new(
+            tex_ipc::Counts {
+                apps: 3,
+                folders: 0,
+                files: 5,
+            },
+            2,
+        );
+        assert_eq!(
+            totals,
+            Totals {
+                apps: 5,
+                folders: 0,
+                files: 5,
+            }
+        );
+        let (app, dir, file) = (
+            favorite(false, true),
+            favorite(true, false),
+            favorite(false, false),
+        );
+        assert_eq!(
+            totals.without_favorites(&[&app, &dir, &file, &file]),
+            Totals {
+                apps: 4,
+                folders: 0,
+                files: 3,
+            }
+        );
+    }
+
+    #[test]
     fn nearest_item_clamps_and_skips_headers() {
         let rows = [false, true, true, false, true];
         assert_eq!(nearest_item(&rows, 0), Some(1));
@@ -844,5 +1246,285 @@ mod tests {
     #[test]
     fn group_digits_handles_totals_above_u32() {
         assert_eq!(group_digits(4_500_000_000, '.'), "4.500.000.000");
+    }
+
+    fn found() -> Vec<Row> {
+        let app = Hit {
+            path: r"C:\Menu\Visual Studio Code.lnk".into(),
+            is_dir: false,
+            is_app: true,
+        };
+        build_rows(
+            &[
+                app,
+                hit(r"C:\Projetos\code", true),
+                hit(r"C:\notes.code", false),
+            ],
+            &[],
+        )
+    }
+
+    fn window_commands(rows: &[Row]) -> Vec<window_cmd::Command> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Window { command, .. } => Some(*command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn headers(rows: &[Row]) -> Vec<Category> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Header(category) => Some(*category),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_keyword_puts_every_command_on_top() {
+        let rows = with_window(found(), "janela", false, true);
+        assert_eq!(rows[0], Row::Header(Category::Window));
+        assert_eq!(window_commands(&rows), window_cmd::ALL);
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Window,
+                Category::Apps,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 19 + 3);
+    }
+
+    #[test]
+    fn a_whole_name_goes_on_top_and_first() {
+        let rows = with_window(found(), "center", true, true);
+        assert_eq!(headers(&rows)[0], Category::Window);
+        assert_eq!(
+            window_commands(&rows),
+            [
+                window_cmd::Command::Center,
+                window_cmd::Command::CenterThird
+            ]
+        );
+        let rows = with_window(found(), "metade esquerda", false, true);
+        assert_eq!(headers(&rows)[0], Category::Window);
+        assert_eq!(window_commands(&rows), [window_cmd::Command::LeftHalf]);
+    }
+
+    #[test]
+    fn a_partial_name_goes_after_the_apps_and_before_folders() {
+        let rows = with_window(found(), "max", true, true);
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::Window,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(
+            window_commands(&rows),
+            [
+                window_cmd::Command::Maximize,
+                window_cmd::Command::AlmostMaximize
+            ]
+        );
+        let rows = with_window(found(), "left", true, true);
+        assert_eq!(headers(&rows)[1], Category::Window);
+        assert_eq!(window_commands(&rows).len(), 5);
+    }
+
+    #[test]
+    fn a_partial_name_without_folders_or_files_goes_last() {
+        let apps = build_rows(
+            &[Hit {
+                path: r"C:\Menu\Maxi.lnk".into(),
+                is_dir: false,
+                is_app: true,
+            }],
+            &[],
+        );
+        let rows = with_window(apps, "max", false, true);
+        assert_eq!(headers(&rows), [Category::Apps, Category::Window]);
+        let rows = with_window(Vec::new(), "max", false, true);
+        assert_eq!(headers(&rows), [Category::Window]);
+    }
+
+    #[test]
+    fn the_other_rows_are_left_as_they_were() {
+        let before = found();
+        for query in ["janela", "max", "relatorio"] {
+            let rows = with_window(before.clone(), query, false, true);
+            let others: Vec<Row> = rows
+                .into_iter()
+                .filter(|row| !matches!(row, Row::Window { .. } | Row::Header(Category::Window)))
+                .collect();
+            assert_eq!(others, before);
+        }
+    }
+
+    #[test]
+    fn nothing_is_added_when_unavailable_or_nothing_matches() {
+        assert_eq!(with_window(found(), "janela", false, false), found());
+        assert_eq!(with_window(found(), "relatorio", false, true), found());
+        assert_eq!(with_window(found(), "ma", false, true), found());
+        assert_eq!(with_window(found(), r"c:\max", false, true), found());
+    }
+
+    #[test]
+    fn the_window_group_counts_its_own_rows() {
+        let rows = with_window(found(), "left", false, true);
+        let counts = header_counts(&rows);
+        let header = rows
+            .iter()
+            .position(|row| *row == Row::Header(Category::Window))
+            .unwrap();
+        assert_eq!(counts[header], 5);
+        assert_eq!(Category::Window.index(), 5);
+    }
+
+    #[test]
+    fn the_commands_need_every_condition() {
+        assert!(window_available(true, true, true, false));
+        assert!(!window_available(false, true, true, false));
+        assert!(!window_available(true, false, true, false));
+        assert!(!window_available(true, true, false, false));
+        assert!(!window_available(true, true, true, true));
+    }
+
+    #[test]
+    fn the_system_keyword_puts_every_command_on_top() {
+        let rows = with_commands(found(), "sistema", false, true, Some(true));
+        assert_eq!(rows[0], Row::Header(Category::System));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::System,
+                Category::Apps,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 10 + 3);
+        let rows = with_commands(found(), "sistema", false, true, Some(false));
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 9 + 3);
+    }
+
+    fn system_commands(rows: &[Row]) -> Vec<sys_cmd::Command> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::System { command, .. } => Some(*command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_whole_system_name_goes_on_top_with_the_whole_matches_first() {
+        let rows = with_commands(found(), "desligar", false, true, Some(true));
+        assert_eq!(headers(&rows)[0], Category::System);
+        assert_eq!(
+            system_commands(&rows),
+            [sys_cmd::Command::ShutDown, sys_cmd::Command::ScreenOff]
+        );
+    }
+
+    #[test]
+    fn a_partial_system_name_goes_after_the_apps_and_before_folders() {
+        let rows = with_commands(found(), "bloq", false, true, Some(true));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::System,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+        assert_eq!(system_commands(&rows), [sys_cmd::Command::Lock]);
+    }
+
+    #[test]
+    fn partial_system_commands_come_before_partial_window_commands() {
+        let rows = with_commands(found(), "res", false, true, Some(true));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::System,
+                Category::Window,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+    }
+
+    #[test]
+    fn the_system_group_leads_the_top_groups() {
+        let group = |category, name: &str| {
+            vec![
+                Row::Header(category),
+                Row::System {
+                    command: sys_cmd::Command::Lock,
+                    name: name.to_owned(),
+                    hint: String::new(),
+                },
+            ]
+        };
+        let rows = place(
+            found(),
+            vec![
+                (true, group(Category::System, "s")),
+                (true, group(Category::Window, "w")),
+            ],
+        );
+        assert_eq!(headers(&rows)[..2], [Category::System, Category::Window]);
+        let rows = place(
+            found(),
+            vec![
+                (false, group(Category::System, "s")),
+                (true, group(Category::Window, "w")),
+            ],
+        );
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Window,
+                Category::Apps,
+                Category::System,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+    }
+
+    #[test]
+    fn the_system_commands_need_every_condition() {
+        assert!(system_available(true, true, false));
+        assert!(!system_available(false, true, false));
+        assert!(!system_available(true, false, false));
+        assert!(!system_available(true, true, true));
+        assert_eq!(Category::System.index(), 6);
+    }
+
+    #[test]
+    fn the_system_group_counts_its_own_rows_and_leaves_the_others() {
+        let before = found();
+        let rows = with_commands(before.clone(), "sistema", false, true, Some(true));
+        let header = rows
+            .iter()
+            .position(|row| *row == Row::Header(Category::System))
+            .unwrap();
+        assert_eq!(header_counts(&rows)[header], 10);
+        let others: Vec<Row> = rows
+            .into_iter()
+            .filter(|row| !matches!(row, Row::System { .. } | Row::Header(Category::System)))
+            .collect();
+        assert_eq!(others, before);
     }
 }

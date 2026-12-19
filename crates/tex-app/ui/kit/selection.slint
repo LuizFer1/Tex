@@ -1,0 +1,46 @@
+import { Tokens } from "../theme.slint";
+
+/// The ring and the top shine of a selected row in the glass design, drawn over the row's
+/// solid `Tokens.selection` fill. It draws nothing in the classic design.
+export component SelectionRing inherits Rectangle {
+    in property <length> radius: Tokens.radius-card;
+
+    border-radius: root.radius;
+    border-width: Tokens.glass ? Tokens.border-control : 0px;
+    border-color: Tokens.selection-ring;
+
+    if Tokens.glass: Rectangle {
+        x: root.radius;
+        y: Tokens.border-control;
+        width: parent.width - 2 * root.radius;
+        height: 1px;
+        background: Tokens.selection-shine;
+    }
+}
+
+/// The one selection of a list: it sits under the rows, inside the list's content, and slides to
+/// `top` (and to `x`) when `slide` holds (keyboard moves), and jumps there otherwise. With `armed`
+/// it fades out, because the row draws its own warning fill over it.
+export component SelectionSlide inherits Rectangle {
+    in property <length> top;
+    in property <bool> slide;
+    in property <bool> shown: true;
+    in property <bool> armed;
+    in property <length> radius: Tokens.glass ? Tokens.radius-card : 4px;
+
+    y: root.top;
+    visible: root.shown;
+    opacity: root.armed ? 0 : 1;
+    border-radius: root.radius;
+    background: Tokens.selection;
+    animate x, y {
+        duration: root.slide ? Tokens.motion-fast : 0ms;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    animate opacity {
+        duration: root.armed ? Tokens.motion : 0ms;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    SelectionRing {}
+}

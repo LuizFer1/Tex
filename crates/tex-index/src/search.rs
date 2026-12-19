@@ -54,10 +54,29 @@ pub struct Hit {
     pub is_app: bool,
 }
 
+/// How many results each category has after every filter, before the limit and the tab filter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub apps: u32,
+    pub folders: u32,
+    pub files: u32,
+}
+
+impl Counts {
+    fn add(&mut self, other: Counts) {
+        self.apps += other.apps;
+        self.folders += other.folders;
+        self.files += other.files;
+    }
+}
+
+/// `hits` are the best ones of the request's filter, `total` how many results that filter has and
+/// `counts` how many each category has, whatever the filter is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchOutcome {
     pub hits: Vec<Hit>,
     pub total: u32,
+    pub counts: Counts,
 }
 
 type Key = (bool, Reverse<MatchKind>, Reverse<MatchKind>, bool, u16, u16);
@@ -151,13 +170,19 @@ pub fn search(
             .collect()
     });
 
-    let mut total = 0;
+    let mut counts = Counts::default();
     let mut candidates = Vec::new();
     for worker in results {
         let worker = worker?;
-        total += worker.total;
+        counts.add(worker.counts);
         candidates.extend(worker.heap.into_vec());
     }
+    let total = match request.filter {
+        Filter::All => counts.apps + counts.folders + counts.files,
+        Filter::Apps => counts.apps,
+        Filter::Files => counts.files,
+        Filter::Folders => counts.folders,
+    };
     candidates.sort();
     candidates.truncate(request.limit);
     let hits = candidates
@@ -170,7 +195,11 @@ pub fn search(
             })
         })
         .collect();
-    Some(SearchOutcome { hits, total })
+    Some(SearchOutcome {
+        hits,
+        total,
+        counts,
+    })
 }
 
 /// For each volume, one byte per entry with bit `i` set on directories matching folder `i` of
@@ -251,7 +280,7 @@ fn covers(mask: &[u8], count: usize) -> bool {
 struct Worker<'a> {
     request: &'a SearchRequest<'a>,
     heap: BinaryHeap<Candidate>,
-    total: u32,
+    counts: Counts,
     scratch: String,
 }
 
@@ -260,7 +289,7 @@ impl<'a> Worker<'a> {
         Self {
             request,
             heap: BinaryHeap::new(),
-            total: 0,
+            counts: Counts::default(),
             scratch: String::new(),
         }
     }
@@ -278,10 +307,6 @@ impl<'a> Worker<'a> {
         for (offset, entry) in entries[start..end].iter().enumerate() {
             let record = (start + offset) as Record;
             if !entry.in_use() || record == ROOT {
-                continue;
-            }
-            let wants_dir = self.request.filter == Filter::Folders;
-            if self.request.filter != Filter::All && entry.is_dir() != wants_dir {
                 continue;
             }
             let name = volume.entry_name(entry);
@@ -307,22 +332,24 @@ impl<'a> Worker<'a> {
             }
             let is_app = is_app(entry.is_dir(), name, lineage.in_app_root);
             let categories = self.request.categories;
-            let shown = if is_app {
-                categories.apps
+            let (shown, counter, wanted) = if is_app {
+                (categories.apps, &mut self.counts.apps, Filter::Apps)
             } else if entry.is_dir() {
-                categories.folders
+                (
+                    categories.folders,
+                    &mut self.counts.folders,
+                    Filter::Folders,
+                )
             } else {
-                categories.files
+                (categories.files, &mut self.counts.files, Filter::Files)
             };
             if !shown {
                 continue;
             }
-            if (self.request.filter == Filter::Apps && !is_app)
-                || (self.request.filter == Filter::Files && is_app)
-            {
+            *counter += 1;
+            if self.request.filter != Filter::All && self.request.filter != wanted {
                 continue;
             }
-            self.total += 1;
             let folder = lineage
                 .nearest
                 .and_then(|nearest| volume.entry(nearest))
@@ -749,6 +776,126 @@ mod tests {
         assert_eq!(
             paths(&run_apps(&c, Filter::Folders, &roots)),
             [r"C:\Projetos\relatorio"]
+        );
+    }
+
+    #[test]
+    fn counts_every_category_whatever_the_filter_is() {
+        let c = with_apps();
+        let roots = [r"C:\ProgramData\Programs"];
+        let expected = Counts {
+            apps: 1,
+            folders: 1,
+            files: 3,
+        };
+        for filter in [Filter::All, Filter::Apps, Filter::Files, Filter::Folders] {
+            assert_eq!(run_apps(&c, filter, &roots).counts, expected);
+        }
+        let totals: Vec<u32> = [Filter::All, Filter::Apps, Filter::Files, Filter::Folders]
+            .into_iter()
+            .map(|filter| run_apps(&c, filter, &roots).total)
+            .collect();
+        assert_eq!(totals, [5, 1, 3, 1]);
+    }
+
+    #[test]
+    fn counts_go_past_the_limit() {
+        let c = with_apps();
+        let query = Query::parse("relatorio").unwrap();
+        let request = SearchRequest {
+            limit: 2,
+            app_roots: &[r"C:\ProgramData\Programs"],
+            ..base(&query)
+        };
+        let outcome = search(&[&c], &request, &|| false).unwrap();
+        assert_eq!(outcome.hits.len(), 2);
+        assert_eq!(
+            outcome.counts,
+            Counts {
+                apps: 1,
+                folders: 1,
+                files: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn counts_follow_the_hidden_system_excluded_and_category_rules() {
+        let c = with_apps();
+        let query = Query::parse("relatorio").unwrap();
+        let roots = [r"C:\ProgramData\Programs"];
+        let counts = |request: SearchRequest| search(&[&c], &request, &|| false).unwrap().counts;
+
+        let hidden = counts(SearchRequest {
+            include_hidden: true,
+            app_roots: &roots,
+            ..base(&query)
+        });
+        assert_eq!(
+            hidden,
+            Counts {
+                apps: 1,
+                folders: 1,
+                files: 5,
+            }
+        );
+
+        let system = counts(SearchRequest {
+            include_hidden: true,
+            include_system: true,
+            app_roots: &roots,
+            ..base(&query)
+        });
+        assert_eq!(system.files, 7);
+
+        let excluded = counts(SearchRequest {
+            excluded_folders: &[r"C:\Projetos"],
+            app_roots: &roots,
+            ..base(&query)
+        });
+        assert_eq!(
+            excluded,
+            Counts {
+                apps: 1,
+                folders: 0,
+                files: 1,
+            }
+        );
+
+        let no_apps = counts(SearchRequest {
+            categories: Categories {
+                apps: false,
+                ..Categories::ALL
+            },
+            app_roots: &roots,
+            ..base(&query)
+        });
+        assert_eq!(
+            no_apps,
+            Counts {
+                apps: 0,
+                folders: 1,
+                files: 3,
+            }
+        );
+
+        let only_files = counts(SearchRequest {
+            filter: Filter::Folders,
+            categories: Categories {
+                apps: false,
+                folders: false,
+                files: true,
+            },
+            app_roots: &roots,
+            ..base(&query)
+        });
+        assert_eq!(
+            only_files,
+            Counts {
+                apps: 0,
+                folders: 0,
+                files: 3,
+            }
         );
     }
 

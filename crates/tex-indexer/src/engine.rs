@@ -1,7 +1,9 @@
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use tex_index::{Categories, Query, SearchRequest, VolumeIndex};
-use tex_ipc::{Filter, Hit, Request, Response, Results, SearchQuery, VolumeState, VolumeStatus};
+use tex_ipc::{
+    Counts, Filter, Hit, Request, Response, Results, SearchQuery, VolumeState, VolumeStatus,
+};
 
 pub trait Handler: Send + Sync {
     fn handle(&self, request: Request) -> Response;
@@ -95,6 +97,7 @@ impl Engine {
             id: request.id,
             hits: Vec::new(),
             total: 0,
+            counts: Counts::default(),
         };
         let Some(query) = Query::parse(&request.query) else {
             return empty;
@@ -149,6 +152,11 @@ impl Engine {
                 })
                 .collect(),
             total: outcome.total,
+            counts: Counts {
+                apps: outcome.counts.apps,
+                folders: outcome.counts.folders,
+                files: outcome.counts.files,
+            },
         }
     }
 }
@@ -185,7 +193,7 @@ impl Handler for Engine {
 mod tests {
     use super::*;
     use tex_index::{Attributes, ROOT};
-    use tex_ipc::{Filter, Hit, SearchQuery};
+    use tex_ipc::{Counts, Filter, Hit, SearchQuery};
 
     fn ready(engine: &Engine, letter: char, entries: &[(u32, u32, &str, bool)]) -> Arc<Volume> {
         let volume = engine.add(letter, 1).unwrap();
@@ -451,6 +459,52 @@ mod tests {
             },
         );
         index
+    }
+
+    #[test]
+    fn counts_every_allowed_category_whatever_the_tab() {
+        let engine = Engine::new();
+        let volume = engine.add('C', 1).unwrap();
+        let mut index = user_start_menu_index();
+        index.upsert(27, 26, "Notes.lnk", Attributes::default());
+        index.upsert(
+            40,
+            ROOT,
+            "notes",
+            Attributes {
+                dir: true,
+                ..Attributes::default()
+            },
+        );
+        index.upsert(41, 40, "notes.txt", Attributes::default());
+        index.upsert(42, 40, "notes.md", Attributes::default());
+        volume.write().index = Some(index);
+        let expected = Counts {
+            apps: 1,
+            folders: 1,
+            files: 2,
+        };
+        for filter in [Filter::All, Filter::Apps, Filter::Files, Filter::Folders] {
+            let mut request = query("notes", filter);
+            request.home = r"C:\Users\luis".into();
+            let results = engine.search(&request);
+            assert_eq!(results.counts, expected);
+        }
+        let mut request = query("notes", Filter::Files);
+        request.home = r"C:\Users\luis".into();
+        let results = engine.search(&request);
+        assert_eq!(results.hits.len(), 2);
+        assert_eq!(results.total, 2);
+        request.show_folders = false;
+        request.show_apps = false;
+        assert_eq!(
+            engine.search(&request).counts,
+            Counts {
+                apps: 0,
+                folders: 0,
+                files: 2,
+            }
+        );
     }
 
     #[test]

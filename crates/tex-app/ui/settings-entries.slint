@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, Button, ButtonKind, TextField, TextLink, Kicker, Paragraph } from "kit/kit.slint";
+import { Icon, Icons, Button, ButtonKind, TextField, TextLink, Kicker, Paragraph, SelectionRing } from "kit/kit.slint";
 
 // `builtin` is 0 for an entry made of a regular expression, else the code `summary` describes.
 // `error` is 0 when the entry works, else the code `message` explains.
@@ -136,6 +136,18 @@ export component EntryList inherits Rectangle {
             Rectangle {
                 height: 1px;
                 background: Tokens.border-2;
+            }
+            if Tokens.glass && (root.editing == index || root.confirming == index): Rectangle {
+                height: 0px;
+                Rectangle {
+                    x: 4px;
+                    y: 0px;
+                    width: parent.width - 8px;
+                    height: 44px;
+                    border-radius: Tokens.radius-card;
+                    background: Tokens.selection;
+                    SelectionRing {}
+                }
             }
             if root.editing != index: HorizontalLayout {
                 property <bool> asking: root.confirming == index;

@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use tex_indexer::engine::Handler;
 use tex_indexer::{account, pipe};
-use tex_ipc::{Filter, Request, Response, Results, SearchQuery, read_message, write_message};
+use tex_ipc::{
+    Counts, Filter, Request, Response, Results, SearchQuery, read_message, write_message,
+};
 
 struct Fixed;
 
@@ -16,6 +18,7 @@ impl Handler for Fixed {
                 id: query.id,
                 hits: Vec::new(),
                 total: 7,
+                counts: Counts::default(),
             }),
             Request::Status => Response::Status(Vec::new()),
         }
@@ -67,7 +70,8 @@ fn serves_several_clients_over_a_named_pipe() {
         Response::Results(Results {
             id: 9,
             hits: Vec::new(),
-            total: 7
+            total: 7,
+            counts: Counts::default(),
         })
     );
     assert_eq!(
@@ -75,7 +79,8 @@ fn serves_several_clients_over_a_named_pipe() {
         Response::Results(Results {
             id: 9,
             hits: Vec::new(),
-            total: 7
+            total: 7,
+            counts: Counts::default(),
         })
     );
 }

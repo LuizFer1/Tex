@@ -28,17 +28,12 @@ pub fn merge(
     show_apps: bool,
     limit: usize,
 ) -> Vec<Hit> {
-    let wanted = show_apps && matches!(filter, Filter::All | Filter::Apps);
-    let parsed = Query::parse(query).filter(|_| !query.contains(['/', '\\']));
-    let Some(parsed) = parsed.filter(|_| wanted && !apps.is_empty()) else {
+    let wanted = matches!(filter, Filter::All | Filter::Apps);
+    let Some(parsed) = store_query(query, show_apps).filter(|_| wanted && !apps.is_empty()) else {
         return hits;
     };
     let mut scratch = String::new();
     let (service_apps, others): (Vec<Hit>, Vec<Hit>) = hits.into_iter().partition(|hit| hit.is_app);
-    let known: Vec<String> = service_apps
-        .iter()
-        .map(|hit| fold(&service_name(&hit.path)))
-        .collect();
     let mut ranked: Vec<(Option<MatchKind>, Hit)> = service_apps
         .into_iter()
         .map(|hit| {
@@ -46,26 +41,58 @@ pub fn merge(
             (parsed.matches(name.as_bytes(), &mut scratch), hit)
         })
         .collect();
-    for app in apps {
-        if known.contains(&fold(&app.name)) {
-            continue;
-        }
-        if let Some(kind) = parsed.matches(app.name.as_bytes(), &mut scratch) {
-            ranked.push((
+    let added = added_apps(&ranked, apps, &parsed, &mut scratch);
+    ranked.extend(added);
+    ranked.sort_by_key(|(kind, _)| std::cmp::Reverse(*kind));
+    let mut merged: Vec<Hit> = ranked.into_iter().map(|(_, hit)| hit).collect();
+    merged.extend(others);
+    merged.truncate(limit);
+    merged
+}
+
+/// How many Store apps `merge` adds to the Apps category for `query`, whatever the tab is: those
+/// that match and have no shortcut with the same name among the service's app hits.
+pub fn extra_apps(hits: &[Hit], apps: &[StoreApp], query: &str, show_apps: bool) -> u32 {
+    let Some(parsed) = store_query(query, show_apps).filter(|_| !apps.is_empty()) else {
+        return 0;
+    };
+    let mut scratch = String::new();
+    let service: Vec<(Option<MatchKind>, Hit)> = hits
+        .iter()
+        .filter(|hit| hit.is_app)
+        .map(|hit| (None, hit.clone()))
+        .collect();
+    added_apps(&service, apps, &parsed, &mut scratch).len() as u32
+}
+
+fn store_query(query: &str, show_apps: bool) -> Option<Query> {
+    Query::parse(query).filter(|_| show_apps && !query.contains(['/', '\\']))
+}
+
+fn added_apps(
+    service_apps: &[(Option<MatchKind>, Hit)],
+    apps: &[StoreApp],
+    parsed: &Query,
+    scratch: &mut String,
+) -> Vec<(Option<MatchKind>, Hit)> {
+    let known: Vec<String> = service_apps
+        .iter()
+        .map(|(_, hit)| fold(&service_name(&hit.path)))
+        .collect();
+    apps.iter()
+        .filter(|app| !known.contains(&fold(&app.name)))
+        .filter_map(|app| {
+            let kind = parsed.matches(app.name.as_bytes(), scratch)?;
+            Some((
                 Some(kind),
                 Hit {
                     path: app.path.clone(),
                     is_dir: false,
                     is_app: true,
                 },
-            ));
-        }
-    }
-    ranked.sort_by_key(|(kind, _)| std::cmp::Reverse(*kind));
-    let mut merged: Vec<Hit> = ranked.into_iter().map(|(_, hit)| hit).collect();
-    merged.extend(others);
-    merged.truncate(limit);
-    merged
+            ))
+        })
+        .collect()
 }
 
 fn service_name(path: &str) -> String {
@@ -162,6 +189,25 @@ mod tests {
     }
 
     #[test]
+    fn the_store_sum_ignores_the_tab_and_the_shortcuts_with_the_same_name() {
+        let apps = [
+            store("Terminal"),
+            store("Meu Terminal"),
+            store("Calculadora"),
+        ];
+        let hits = vec![
+            app_hit(r"C:\ProgramData\Menu\Terminal.lnk"),
+            file_hit(r"C:\terminal.txt"),
+        ];
+        assert_eq!(extra_apps(&hits, &apps, "terminal", true), 1);
+        assert_eq!(extra_apps(&[], &apps, "terminal", true), 2);
+        assert_eq!(extra_apps(&hits, &apps, "terminal", false), 0);
+        assert_eq!(extra_apps(&hits, &apps, r"c:\terminal", true), 0);
+        assert_eq!(extra_apps(&hits, &apps, "  ", true), 0);
+        assert_eq!(extra_apps(&hits, &[], "terminal", true), 0);
+    }
+
+    #[test]
     fn path_queries_and_blank_queries_add_nothing() {
         let apps = [store("Terminal")];
         assert!(merge(Vec::new(), &apps, r"users\terminal", Filter::All, true, 50).is_empty());
@@ -201,7 +247,7 @@ mod tests {
             .iter()
             .filter_map(|row| match row {
                 crate::results::Row::Item { name, .. } => Some(name.as_str()),
-                crate::results::Row::Header(_) => None,
+                _ => None,
             })
             .collect();
         assert_eq!(names, ["Microsoft Edge", "edgewallpaper64.exe"]);

@@ -1,17 +1,19 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use global_hotkey::GlobalHotKeyManager;
 use global_hotkey::hotkey::HotKey;
 use slint::language::ColorScheme;
-use tex_platform::{WinKeyHook, system_uses_dark_theme, user_language};
+use tex_platform::{Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language};
 
 use crate::clipboard_client::ClientSettings;
 use crate::favorites::{self, Favorites, Shown};
 use crate::search_client::SearchOptions;
 use crate::settings::{self, Language, Search, Settings, Theme};
 use crate::shortcut::Shortcut;
+use crate::sys_cmd;
 use crate::usage::{self, Usage};
 
 /// Everything the UI thread changes at run time: the settings and what applies them.
@@ -27,13 +29,29 @@ pub struct AppState {
     pub capture_error: String,
     pub paste_target: isize,
     pub previous_foreground: isize,
+    /// The window the popup's window commands act on, read when the popup opens.
+    pub window_target: Option<(isize, WindowInfo)>,
+    /// Where each window was before the last command, for "restore".
+    pub window_before: HashMap<isize, Rect>,
+    /// The system command whose row waits for a second Enter.
+    pub sys_pending: Option<sys_cmd::Pending>,
+    /// The recycle bin's size, read once per popup opening.
+    pub bin: sys_cmd::BinCache,
+    /// Whether the machine can hibernate, read when the popup opens.
+    pub hibernate: bool,
+    /// Set when a system command failed, so the popup comes back with the same query.
+    pub reopen_keeps: bool,
     pub theme_preview: Option<Theme>,
+    /// Whether Windows has its animations on, read each time a window opens.
+    pub system_animations: bool,
     pub mask_mode: bool,
     pub mask_clips: Vec<String>,
     pub mask_chosen: usize,
     pub mask_rows: Vec<crate::mask_cmd::Row>,
     pub mask_copy: Option<String>,
     pub mask_seed: Option<String>,
+    /// The work area the popup or the history last opened on, where the copy notice goes.
+    pub hud_area: Option<tex_platform::WorkArea>,
     pub mask_seed_text: Option<String>,
     pub gen_cache: Option<(crate::gen_cmd::Key, Vec<String>)>,
     hotkeys: GlobalHotKeyManager,
@@ -89,13 +107,21 @@ impl AppState {
             capture_error: String::new(),
             paste_target: 0,
             previous_foreground: 0,
+            window_target: None,
+            window_before: HashMap::new(),
+            sys_pending: None,
+            bin: sys_cmd::BinCache::default(),
+            hibernate: false,
+            reopen_keeps: false,
             theme_preview: None,
+            system_animations: tex_platform::system_animations(),
             mask_mode: false,
             mask_clips: Vec::new(),
             mask_chosen: 0,
             mask_rows: Vec::new(),
             mask_copy: None,
             mask_seed: None,
+            hud_area: None,
             mask_seed_text: None,
             gen_cache: None,
             hotkeys,
@@ -260,6 +286,11 @@ pub fn translation(language: Language) -> &'static str {
         Language::System if user_language().to_ascii_lowercase().starts_with("pt") => "pt_BR",
         Language::System => "",
     }
+}
+
+/// Whether the interface is in English, which also picks the 12-hour clock.
+pub fn is_english(language: Language) -> bool {
+    translation(language).is_empty()
 }
 
 pub fn apply_language(language: Language) {

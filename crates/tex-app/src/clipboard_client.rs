@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tex_clipboard::{
-    CaptureSettings, ClipFacts, Content, Decision, EditError, HistoryFilter, KEY_LEN, Key,
+    CaptureSettings, ClipFacts, Content, Decision, Detail, EditError, HistoryFilter, KEY_LEN, Key,
     LastCopy, NewEntry, OpenError, Retention, Store, Summary, dib_to_rgba, encode_png, fits,
     image_fingerprint, is_repeat, new_key, should_capture, text_fingerprint, thumbnail,
 };
@@ -19,6 +19,8 @@ use tex_platform::{Clip, ClipFormats, Payload, protect, unprotect};
 pub const PAGE_SIZE: usize = 40;
 pub const SEARCH_LIMIT: usize = 100;
 const THUMBNAIL_SIZE: u32 = 96;
+pub const DETAIL_CHARS: usize = 4_000;
+pub const DETAIL_SIDE: u32 = 1_600;
 const DATABASE: &str = "clipboard.db";
 const KEY: &str = "clipboard.key";
 const HISTORY_FILES: [&str; 4] = [DATABASE, "clipboard.db-wal", "clipboard.db-shm", KEY];
@@ -44,6 +46,8 @@ pub enum Command {
         generation: u64,
     },
     Content(i64),
+    /// The preview and facts of one entry for the detail pane; only the newest queued one runs.
+    Detail(i64),
     SetFavorite(i64, bool),
     Rename(i64, Option<String>),
     EditText(i64, String),
@@ -72,6 +76,7 @@ pub enum Event {
     Changed(Summary),
     Removed(Vec<i64>),
     Content(i64, Option<Content>),
+    Detail(i64, Option<Detail>),
     EditRefused(i64, EditError),
     Usage(u64),
     RecentText(Vec<(i64, String)>),
@@ -317,18 +322,21 @@ fn open_store(folder: &Path) -> Result<Store, String> {
     }
 }
 
-/// Keeps only the newest Search, at its place; every other command runs in order.
+/// Keeps only the newest Search and the newest Detail, each at its place; every other command
+/// runs in order.
 fn coalesce(commands: impl Iterator<Item = Command>) -> Vec<Command> {
     let mut commands: Vec<Command> = commands.collect();
     let is_search = |command: &Command| matches!(command, Command::Search { .. });
-    if let Some(last) = commands.iter().rposition(is_search) {
-        let mut index = 0;
-        commands.retain(|command| {
-            let keep = index == last || !is_search(command);
-            index += 1;
-            keep
-        });
-    }
+    let is_detail = |command: &Command| matches!(command, Command::Detail(_));
+    let last_search = commands.iter().rposition(is_search);
+    let last_detail = commands.iter().rposition(is_detail);
+    let mut index = 0;
+    commands.retain(|command| {
+        let keep = (!is_search(command) || Some(index) == last_search)
+            && (!is_detail(command) || Some(index) == last_detail);
+        index += 1;
+        keep
+    });
     commands
 }
 
@@ -363,15 +371,16 @@ fn payload_for(formats: &ClipFormats, settings: &CaptureSettings) -> Option<Payl
 
 /// What a clipboard change adds to the history, when the capture rules and the size limit
 /// accept it. Images are measured as PNG.
-/// The entry to save for `clip` and its fingerprint; `None` when the rules skip it, it is too
-/// large, or it repeats the last saved copy.
+/// The entry to save for `clip`, its fingerprint and the exe that wrote it; `None` when the
+/// rules skip it, it is too large, or it repeats the last saved copy.
 fn entry_from_clip(
     clip: Clip,
     settings: &CaptureSettings,
     last: Option<LastCopy>,
     now: i64,
-) -> Option<(NewEntry, u64)> {
+) -> Option<(NewEntry, u64, Option<String>)> {
     let decision = should_capture(&facts_from_clip(&clip), settings);
+    let source = clip.owner_exe.clone();
     match decision {
         Decision::Text => {
             let text = clip.text?;
@@ -379,7 +388,7 @@ fn entry_from_clip(
             if is_repeat(last, fingerprint, now) || !fits(text.len() as u64, settings) {
                 return None;
             }
-            Some((NewEntry::Text(text), fingerprint))
+            Some((NewEntry::Text(text), fingerprint, source))
         }
         Decision::Image => {
             let image = dib_to_rgba(clip.dib.as_deref()?)?;
@@ -397,7 +406,7 @@ fn entry_from_clip(
                 width: image.width,
                 height: image.height,
             };
-            Some((entry, fingerprint))
+            Some((entry, fingerprint, source))
         }
         Decision::Skip(_) => None,
     }
@@ -425,12 +434,12 @@ fn apply(
         }
         Command::Captured(clip) => {
             let now = now_ms();
-            let Some((entry, fingerprint)) =
+            let Some((entry, fingerprint, source)) =
                 entry_from_clip(clip, &worker.settings.capture, worker.last_copy, now)
             else {
                 return Ok(());
             };
-            let summary = worker.store.insert(&entry, now)?;
+            let summary = worker.store.insert_from(&entry, now, source.as_deref())?;
             worker.last_copy = Some(LastCopy {
                 fingerprint,
                 copied_at: now,
@@ -482,6 +491,16 @@ fn apply(
                 None
             });
             emit(Event::Content(id, content));
+        }
+        Command::Detail(id) => {
+            let detail = worker
+                .store
+                .detail(id, DETAIL_CHARS, DETAIL_SIDE)
+                .unwrap_or_else(|error| {
+                    report(Err(error.into()));
+                    None
+                });
+            emit(Event::Detail(id, detail));
         }
         Command::SetFavorite(id, favorite) => {
             worker.store.set_favorite(id, favorite)?;
@@ -841,6 +860,55 @@ mod tests {
         assert_eq!(rows[0].preview, Preview::Text("olá mundo".into()));
         assert_eq!(rows[0].size, "olá\nmundo".len() as u64);
         assert_eq!(events.last(), Some(&Event::Usage(rows[0].size)));
+    }
+
+    #[test]
+    fn capture_saves_the_owner_exe_for_the_detail() {
+        let mut worker = worker(settings());
+        let events = run(&mut worker, Command::Captured(text_clip("olá mundo")));
+        let id = added(&events)[0].id;
+        let mut anonymous = text_clip("sem dono");
+        anonymous.owner_exe = None;
+        let other = added(&run(&mut worker, Command::Captured(anonymous)))[0].id;
+        let detail = |worker: &mut Worker, id| match run(worker, Command::Detail(id)).remove(0) {
+            Event::Detail(reply, Some(detail)) => {
+                assert_eq!(reply, id);
+                detail
+            }
+            event => panic!("unexpected {event:?}"),
+        };
+        let detail_of = detail(&mut worker, id);
+        assert_eq!(detail_of.source.as_deref(), Some("notepad.exe"));
+        assert!(matches!(
+            detail_of.body,
+            tex_clipboard::DetailBody::Text {
+                chars: 9,
+                words: 2,
+                truncated: false,
+                ..
+            }
+        ));
+        assert_eq!(detail(&mut worker, other).source, None);
+        assert_eq!(
+            run(&mut worker, Command::Detail(9_999)),
+            [Event::Detail(9_999, None)]
+        );
+    }
+
+    #[test]
+    fn coalesce_keeps_the_newest_detail_at_its_place() {
+        let commands = vec![
+            Command::Detail(1),
+            Command::Usage,
+            Command::Detail(2),
+            search("a", 1),
+            Command::Detail(3),
+            search("ab", 2),
+        ];
+        assert_eq!(
+            coalesce(commands.into_iter()),
+            [Command::Usage, Command::Detail(3), search("ab", 2)]
+        );
     }
 
     #[test]

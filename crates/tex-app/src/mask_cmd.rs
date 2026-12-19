@@ -50,20 +50,32 @@ pub enum Row {
     Again,
 }
 
+/// The command a word names, in either language.
+pub fn command_kind(word: &str) -> Option<Kind> {
+    match tex_index::fold(word).as_str() {
+        "limpar" | "clean" => Some(Kind::Clean),
+        "formatar" | "maskup" => Some(Kind::Format),
+        "gerar" | "generate" => Some(Kind::Generate),
+        _ => None,
+    }
+}
+
 /// The command a query starts with: its word, followed by a space.
 pub fn parse(query: &str) -> Option<Command> {
-    let (word, rest) = query.trim_start().split_once(char::is_whitespace)?;
-    let kind = match tex_index::fold(word).as_str() {
-        "limpar" | "clean" => Kind::Clean,
-        "formatar" | "maskup" => Kind::Format,
-        "gerar" | "generate" => Kind::Generate,
-        _ => return None,
-    };
+    let (word, rest) = split_chip(query)?;
     Some(Command {
         keyword: word.to_owned(),
-        kind,
-        rest: rest.trim_start().to_owned(),
+        kind: command_kind(word)?,
+        rest: rest.to_owned(),
     })
+}
+
+/// The command word a query starts with, as typed, and the text after the spaces that follow it,
+/// when the word is a command and a space follows it. The popup shows the word as a chip.
+pub fn split_chip(query: &str) -> Option<(&str, &str)> {
+    let (word, rest) = query.trim_start().split_once(char::is_whitespace)?;
+    command_kind(word)?;
+    Some((word, rest.trim_start()))
 }
 
 fn split_term(rest: &str) -> (&str, &str) {
@@ -283,6 +295,56 @@ mod tests {
         assert_eq!(parse("gerar cpf").unwrap().kind, Kind::Generate);
         assert_eq!(parse("GENERATE ").unwrap().kind, Kind::Generate);
         assert_eq!(parse("gerarx 1"), None);
+    }
+
+    #[test]
+    fn splits_the_chip_from_the_text_in_both_languages() {
+        assert_eq!(split_chip("gerar "), Some(("gerar", "")));
+        assert_eq!(split_chip("gerar cpf 3"), Some(("gerar", "cpf 3")));
+        assert_eq!(split_chip("generate cpf"), Some(("generate", "cpf")));
+        assert_eq!(split_chip("limpar 123.456"), Some(("limpar", "123.456")));
+        assert_eq!(split_chip("clean x"), Some(("clean", "x")));
+        assert_eq!(split_chip("formatar cnpj 1"), Some(("formatar", "cnpj 1")));
+        assert_eq!(split_chip("maskup "), Some(("maskup", "")));
+    }
+
+    #[test]
+    fn the_chip_keeps_the_word_as_typed_and_folds_case_and_accents() {
+        assert_eq!(split_chip("GERAR cpf"), Some(("GERAR", "cpf")));
+        assert_eq!(split_chip("Limpar x"), Some(("Limpar", "x")));
+        assert_eq!(split_chip("gérar cpf"), Some(("gérar", "cpf")));
+    }
+
+    #[test]
+    fn a_word_without_a_space_after_it_is_not_a_chip() {
+        assert_eq!(split_chip("gerar"), None);
+        assert_eq!(split_chip("limpar"), None);
+        assert_eq!(split_chip("gerarx 1"), None);
+        assert_eq!(split_chip("abrir limpar "), None);
+        assert_eq!(split_chip(""), None);
+        assert_eq!(split_chip("   "), None);
+    }
+
+    #[test]
+    fn extra_spaces_around_the_chip_are_dropped() {
+        assert_eq!(split_chip("  gerar   cpf 3"), Some(("gerar", "cpf 3")));
+        assert_eq!(split_chip("limpar    "), Some(("limpar", "")));
+        assert_eq!(split_chip("clean  a  b "), Some(("clean", "a  b ")));
+    }
+
+    #[test]
+    fn the_chip_and_the_parse_agree() {
+        for query in ["gerar ", "Limpar  x y", "  maskup cnpj 1", "gerar", "x y"] {
+            let command = parse(query);
+            let chip = split_chip(query);
+            assert_eq!(command.is_some(), chip.is_some());
+            if let (Some(command), Some((word, rest))) = (command, chip) {
+                assert_eq!(
+                    (command.keyword.as_str(), command.rest.as_str()),
+                    (word, rest)
+                );
+            }
+        }
     }
 
     #[test]

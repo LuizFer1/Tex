@@ -41,15 +41,42 @@ pub struct WhenParts {
     pub date: [i32; 3],
 }
 
-pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
-    let day = match days(now) - days(copied) {
+/// The program that wrote a copy, as the detail pane names it: the exe name without `.exe`.
+pub fn source_name(exe: Option<&str>) -> String {
+    let name = exe.unwrap_or_default().trim();
+    let stem = match name.len().checked_sub(4) {
+        Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".exe") => {
+            &name[..at]
+        }
+        _ => name,
+    };
+    stem.to_string()
+}
+
+/// `HH:MM`, or `h:mm AM` / `h:mm PM` when `twelve_hour`.
+pub fn clock_text(hour: u8, minute: u8, twelve_hour: bool) -> String {
+    if !twelve_hour {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    format!(
+        "{shown}:{minute:02} {}",
+        if hour < 12 { "AM" } else { "PM" }
+    )
+}
+
+pub fn when_parts(copied: LocalTime, now: LocalTime, twelve_hour: bool) -> WhenParts {
+    let day = match days_since_epoch(now) - days_since_epoch(copied) {
         0 => 0,
         1 => 1,
         _ => -1,
     };
     WhenParts {
         day,
-        time: format!("{:02}:{:02}", copied.hour, copied.minute),
+        time: clock_text(copied.hour, copied.minute, twelve_hour),
         date: [
             i32::from(copied.day),
             i32::from(copied.month),
@@ -59,7 +86,7 @@ pub fn when_parts(copied: LocalTime, now: LocalTime) -> WhenParts {
 }
 
 /// Days since 1970-01-01 in the proleptic Gregorian calendar.
-fn days(time: LocalTime) -> i64 {
+pub fn days_since_epoch(time: LocalTime) -> i64 {
     let month = i64::from(time.month);
     let year = i64::from(time.year) - i64::from(month <= 2);
     let era = year.div_euclid(400);
@@ -131,6 +158,33 @@ impl HistoryList {
             None => 0,
         };
         self.selected = Some(self.ids[index]);
+    }
+
+    /// Moves the selection `dx` cells along a grid of `columns` and `dy` rows down. A move that
+    /// leaves the grid stays; a row move into a short last row lands on its last cell.
+    pub fn step_grid(&mut self, dx: isize, dy: isize, columns: usize) {
+        let Some(last) = self.ids.len().checked_sub(1) else {
+            return;
+        };
+        let Some(index) = self.selected_index() else {
+            self.selected = Some(self.ids[if dx < 0 || dy < 0 { last } else { 0 }]);
+            return;
+        };
+        let columns = columns.max(1);
+        let target = if dy == 0 {
+            index.saturating_add_signed(dx).min(last)
+        } else {
+            let row = (index / columns).saturating_add_signed(dy);
+            let moved = row * columns + index % columns;
+            if index / columns == row {
+                index
+            } else if moved > last {
+                if row > last / columns { index } else { last }
+            } else {
+                moved
+            }
+        };
+        self.selected = Some(self.ids[target]);
     }
 
     pub fn selected_index(&self) -> Option<usize> {
@@ -235,7 +289,7 @@ mod tests {
 
     #[test]
     fn today_shows_the_time() {
-        let when = when_parts(at(2026, 10, 16, 9, 5), at(2026, 10, 16, 14, 2));
+        let when = when_parts(at(2026, 10, 16, 9, 5), at(2026, 10, 16, 14, 2), false);
         assert_eq!(
             when,
             WhenParts {
@@ -247,20 +301,43 @@ mod tests {
     }
 
     #[test]
+    fn the_source_is_the_exe_without_its_extension() {
+        assert_eq!(source_name(Some("OUTLOOK.EXE")), "OUTLOOK");
+        assert_eq!(source_name(Some("chrome.exe")), "chrome");
+        assert_eq!(source_name(Some("app.exe.config")), "app.exe.config");
+        assert_eq!(source_name(Some(".exe")), "");
+        assert_eq!(source_name(Some("ção.exe")), "ção");
+        assert_eq!(source_name(Some("é")), "é");
+        assert_eq!(source_name(None), "");
+    }
+
+    #[test]
+    fn english_shows_a_twelve_hour_clock() {
+        let time = |hour, minute| clock_text(hour, minute, true);
+        assert_eq!(time(0, 5), "12:05 AM");
+        assert_eq!(time(9, 30), "9:30 AM");
+        assert_eq!(time(12, 0), "12:00 PM");
+        assert_eq!(time(14, 32), "2:32 PM");
+        assert_eq!(time(23, 59), "11:59 PM");
+        let when = when_parts(at(2026, 10, 16, 14, 2), at(2026, 10, 16, 15, 0), true);
+        assert_eq!(when.time, "2:02 PM");
+    }
+
+    #[test]
     fn yesterday_across_days_months_and_years() {
         assert_eq!(
-            when_parts(at(2026, 10, 15, 23, 59), at(2026, 10, 16, 0, 1)).day,
+            when_parts(at(2026, 10, 15, 23, 59), at(2026, 10, 16, 0, 1), false).day,
             1
         );
         assert_eq!(
-            when_parts(at(2026, 9, 30, 8, 0), at(2026, 10, 1, 8, 0)).day,
+            when_parts(at(2026, 9, 30, 8, 0), at(2026, 10, 1, 8, 0), false).day,
             1
         );
         assert_eq!(
-            when_parts(at(2028, 2, 29, 8, 0), at(2028, 3, 1, 8, 0)).day,
+            when_parts(at(2028, 2, 29, 8, 0), at(2028, 3, 1, 8, 0), false).day,
             1
         );
-        let new_year = when_parts(at(2025, 12, 31, 22, 10), at(2026, 1, 1, 0, 0));
+        let new_year = when_parts(at(2025, 12, 31, 22, 10), at(2026, 1, 1, 0, 0), false);
         assert_eq!(new_year.day, 1);
         assert_eq!(new_year.time, "22:10");
         assert_eq!(new_year.date, [31, 12, 2025]);
@@ -269,19 +346,19 @@ mod tests {
     #[test]
     fn other_days_show_the_date() {
         assert_eq!(
-            when_parts(at(2026, 10, 14, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2026, 10, 14, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2025, 10, 15, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2025, 10, 15, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2026, 10, 17, 8, 0), at(2026, 10, 16, 8, 0)).day,
+            when_parts(at(2026, 10, 17, 8, 0), at(2026, 10, 16, 8, 0), false).day,
             -1
         );
         assert_eq!(
-            when_parts(at(2026, 3, 2, 7, 30), at(2026, 10, 16, 8, 0)).date,
+            when_parts(at(2026, 3, 2, 7, 30), at(2026, 10, 16, 8, 0), false).date,
             [2, 3, 2026]
         );
     }
@@ -365,6 +442,61 @@ mod tests {
         let mut empty = HistoryList::default();
         empty.step(1);
         assert_eq!(empty.selected(), None);
+    }
+
+    #[test]
+    fn step_grid_moves_by_cells_and_rows() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.step_grid(1, 0, 3);
+        assert_eq!(list.selected_index(), Some(1));
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(4));
+        list.step_grid(-1, 0, 3);
+        assert_eq!(list.selected_index(), Some(3));
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+    }
+
+    #[test]
+    fn step_grid_stays_at_the_edges() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.step_grid(-1, 0, 3);
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+        list.select_index(7);
+        list.step_grid(1, 0, 3);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        let mut empty = HistoryList::default();
+        empty.step_grid(1, 1, 3);
+        assert_eq!(empty.selected(), None);
+    }
+
+    #[test]
+    fn step_grid_into_a_short_last_row_lands_on_its_last_cell() {
+        let mut list = list(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        list.select_index(5);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.select_index(2);
+        list.step_grid(0, 2, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.select_index(7);
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(7));
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(4));
+    }
+
+    #[test]
+    fn step_grid_without_a_selection_picks_an_end() {
+        let mut list = list(&[0, 1, 2, 3]);
+        list.selected = None;
+        list.step_grid(0, 1, 3);
+        assert_eq!(list.selected_index(), Some(0));
+        list.selected = None;
+        list.step_grid(0, -1, 3);
+        assert_eq!(list.selected_index(), Some(3));
     }
 
     #[test]

@@ -1,0 +1,184 @@
+import { Tokens } from "../theme.slint";
+import { KeyList } from "keycap.slint";
+
+/// The footer of the popup and of the history: what is selected and its status on the left,
+/// the main action and the "Actions" button that opens the panel on the right.
+export component ActionBar inherits Rectangle {
+    in property <string> context;
+    in property <string> status;
+    // 0 muted, 1 warning, 2 strong action color, 3 danger.
+    in property <int> status-kind;
+    in property <string> primary-label;
+    in property <[string]> primary-keys;
+    in property <bool> has-panel;
+    in property <bool> panel-open;
+    // A command waits for a second Enter: the bar offers Confirm and Cancel.
+    in property <bool> confirming;
+    in-out property <string> toast;
+    callback actions-clicked();
+
+    // True while a new toast is placed at its starting point: `show-toast` reads the two values
+    // below once so they have a hidden state to animate from.
+    property <bool> fresh;
+    property <float> toast-alpha: root.fresh ? 0 : 1;
+    property <length> toast-shift: root.fresh ? -6px : 0px;
+    animate toast-alpha, toast-shift {
+        duration: root.fresh ? 0ms : Tokens.motion;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    public function show-toast(text: string) {
+        root.fresh = true;
+        root.toast = text;
+        if root.toast-alpha >= 0 && root.toast-shift <= 0px {
+            root.fresh = false;
+        }
+        timer.restart();
+    }
+
+    property <string> shown-status: root.toast != "" ? root.toast : root.status;
+    property <color> status-color: root.toast != "" ? Tokens.action-strong : root.status-kind == 1 ? Tokens.warn-text : root.status-kind == 2 ? Tokens.action-strong : root.status-kind == 3 ? Tokens.danger : Tokens.muted;
+
+    height: 42px;
+    background: @linear-gradient(180deg, Tokens.footer-top 0%, Tokens.footer-bottom 100%);
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Tokens.border;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                clip: true;
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: Tokens.app-icon;
+                    image-fit: cover;
+                }
+            }
+        }
+        Text {
+            text: root.context;
+            font-size: Tokens.size-body;
+            font-weight: 600;
+            color: Tokens.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.context != "" && root.shown-status != "": Text {
+            text: "·";
+            font-size: Tokens.size-body;
+            color: Tokens.muted;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                x: root.toast-shift;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.toast-alpha;
+                text: root.shown-status;
+                font-size: Tokens.size-body;
+                font-weight: 600;
+                color: root.status-color;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if !root.panel-open: Text {
+            text: root.primary-label;
+            font-size: Tokens.size-body;
+            font-weight: 800;
+            color: Tokens.ink;
+            vertical-alignment: center;
+        }
+        if !root.panel-open && root.primary-label != "": KeyList {
+            keys: root.primary-keys;
+        }
+        if root.panel-open: Text {
+            text: @tr("Run");
+            font-size: Tokens.size-body;
+            font-weight: 800;
+            color: Tokens.ink;
+            vertical-alignment: center;
+        }
+        if root.panel-open: KeyList {
+            keys: ["↵"];
+        }
+        if root.has-panel || root.panel-open || root.confirming: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 1px;
+                height: 16px;
+                background: Tokens.border;
+            }
+        }
+        if root.panel-open || root.confirming: Text {
+            text: root.confirming ? @tr("Cancel") : @tr("Close");
+            font-size: Tokens.size-body;
+            font-weight: 600;
+            color: Tokens.ink-2;
+            vertical-alignment: center;
+        }
+        if root.panel-open || root.confirming: KeyList {
+            keys: ["Esc"];
+        }
+        if root.has-panel && !root.panel-open && !root.confirming: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 30px;
+                border-radius: 8px;
+                background: touch.has-hover ? Tokens.row-hover : transparent;
+                animate background {
+                    duration: Tokens.motion-fast;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+                accessible-role: button;
+                accessible-label: @tr("Actions");
+                accessible-action-default => {
+                    root.actions-clicked();
+                }
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Actions");
+                        font-size: Tokens.size-body;
+                        font-weight: 600;
+                        color: Tokens.ink-2;
+                        vertical-alignment: center;
+                    }
+                    KeyList {
+                        keys: ["Ctrl", "K"];
+                    }
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.actions-clicked();
+                    }
+                }
+            }
+        }
+    }
+
+    timer := Timer {
+        interval: 1.6s;
+        running: root.toast != "";
+        triggered => {
+            root.toast = "";
+        }
+    }
+}

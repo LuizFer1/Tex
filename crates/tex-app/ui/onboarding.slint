@@ -287,7 +287,7 @@ export component OnboardingWindow inherits Window {
     no-frame: true;
     width: 640px;
     height: 480px;
-    background: Tokens.paper;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
     default-font-family: Tokens.ui-font;
     forward-focus: keys;
 
@@ -486,7 +486,7 @@ export component OnboardingWindow inherits Window {
                         width: parent.width * root.progress;
                         height: parent.height;
                         background: Tokens.action;
-                        animate width { duration: 200ms; }
+                        animate width { duration: Tokens.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
                     }
                 }
 

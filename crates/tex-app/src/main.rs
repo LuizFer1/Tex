@@ -1,16 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
 mod app;
 mod clipboard_client;
+mod cmd_match;
 mod favorites;
 mod frame;
 mod gen_cmd;
 mod gen_settings;
 mod history;
+mod hud;
 mod icons;
 mod image_cache;
 mod mask_cmd;
 mod mask_settings;
+mod meta_client;
 mod onboarding;
 mod placement;
 mod random;
@@ -20,13 +24,17 @@ mod results;
 mod search_client;
 mod settings;
 mod shortcut;
+#[cfg(debug_assertions)]
+mod snapshot;
 mod store;
 mod store_client;
+mod sys_cmd;
 mod theme;
 mod tools;
 mod update;
 mod update_client;
 mod usage;
+mod window_cmd;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -34,7 +42,7 @@ use std::error::Error;
 use std::io;
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use slint::language::ColorScheme;
@@ -47,16 +55,19 @@ use slint::{
     SharedPixelBuffer, SharedString, StandardListViewItem, VecModel, Weak,
 };
 use tex_clipboard::{
-    Content, EditError, HistoryFilter, Kind, Preview, Rgba, Summary, decode_png, rgba_to_dib,
+    Content, Detail, DetailBody, EditError, HistoryFilter, Kind, Preview, Rgba, Summary,
+    decode_png, rgba_to_dib,
 };
 use tex_ipc::{Filter, VolumeState, VolumeStatus};
 use tex_mask::{Builtin, GenSource};
+use tex_platform::{BinInfo, SystemAction, hibernate_allowed, recycle_bin, run_system};
 use tex_platform::{
     ClipboardWatcher, IconPixels, LocalTime, SingleInstance, catch_windows_key, foreground_window,
-    local_time, lock_foreground, open_path, paste_into, pick_file, pick_folder, primary_work_area,
-    restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window, take_foreground,
-    work_area_under_cursor, write_image, write_text,
+    local_time, lock_foreground, open_path, open_path_as_admin, paste_into, pick_file, pick_folder,
+    primary_work_area, restore_foreground, reveal_in_folder, round_corners, shape_tabbed_window,
+    take_foreground, work_area_under_cursor, write_image, write_text,
 };
+use tex_platform::{maximize_window, monitors, place_window, restore_window, window_info};
 
 use crate::app::{AppState, HotkeyError, with_app};
 use crate::clipboard_client::{
@@ -64,23 +75,25 @@ use crate::clipboard_client::{
     history_folder, now_ms,
 };
 use crate::favorites::{Favorite, Favorites};
-use crate::history::{HistoryList, day_starts_through, size_parts, when_parts};
+use crate::history::{HistoryList, day_starts_through, size_parts, source_name, when_parts};
 use crate::icons::{IconCache, IconLoader, IconState};
+use crate::meta_client::{CACHE_SIZE as META_CACHE_SIZE, MetaCache, MetaLoader, wants_meta};
 use crate::onboarding::{Onboarding, Outcome};
 use crate::random::OsRandom;
 use crate::results::{
-    Row, Selection, build_rows, file_icon, group_digits, header_counts, home_rows, nearest_item,
-    readable, ready_summary, short_path, status_parts, step_selection, step_with_answer,
-    suggested_flags, wants_icon, with_favorites,
+    Row, Selection, Totals, age, build_rows, file_icon, group_digits, header_counts, header_totals,
+    home_rows, nearest_item, readable, ready_summary, short_path, status_parts, step_selection,
+    step_with_answer, suggested_flags, system_available, wants_icon, window_available,
+    with_commands, with_favorites,
 };
 use crate::search_client::{Command, Event, Latest, SearchClient};
 use crate::settings::{
-    CLEANUP_DAYS, Cleanup, EnterAction, ITEM_SIZES_MB, KeepSearch, Language, OnPick,
+    Animations, CLEANUP_DAYS, Cleanup, EnterAction, ITEM_SIZES_MB, KeepSearch, Language, OnPick,
     PASSWORD_LENGTHS, PopupMonitor, STORAGE_LIMITS_MB, Settings, Theme, settings_path,
 };
 use crate::shortcut::Shortcut;
 use crate::store_client::StoreClient;
-use crate::theme::{Art, Design};
+use crate::theme::{Art, Design, DesignChoice};
 use crate::update_client::{UpdateClient, UpdateStatus, is_stale};
 use crate::usage::Usage;
 
@@ -89,18 +102,31 @@ slint::include_modules!();
 const ICON_CACHE_SIZE: usize = 256;
 const SEARCH_TAB: i32 = 1;
 const CLIPBOARD_TAB: i32 = 2;
-const PREVIEW_CHARS: usize = 100_000;
 const SUGGESTIONS: usize = 5;
 
 thread_local! {
     static ICONS: RefCell<IconCache<Image>> = RefCell::new(IconCache::new(ICON_CACHE_SIZE));
+    static META: RefCell<MetaCache> = RefCell::new(MetaCache::new(META_CACHE_SIZE));
     static HISTORY: RefCell<Option<HistoryState>> = const { RefCell::new(None) };
     static ONBOARDING: RefCell<Option<Onboarding>> = const { RefCell::new(None) };
     static UPDATES: RefCell<Option<Updates>> = const { RefCell::new(None) };
+    static PANEL: RefCell<PanelState> = RefCell::new(PanelState::default());
+    static REOPEN: RefCell<Option<(Windows, SearchClient)>> = const { RefCell::new(None) };
+}
+
+/// The Ctrl+K panel of the popup: all the actions of the selected row and the ones the filter
+/// leaves visible, in the order the panel shows them.
+#[derive(Default)]
+struct PanelState {
+    entries: Vec<actions::Entry>,
+    visible: Vec<usize>,
+    swapped: bool,
+    favorite: bool,
 }
 
 static STORE: OnceLock<StoreClient> = OnceLock::new();
 static ICON_LOADER: OnceLock<IconLoader> = OnceLock::new();
+static META_LOADER: OnceLock<MetaLoader> = OnceLock::new();
 
 fn icon_loader() -> &'static IconLoader {
     ICON_LOADER.get().expect("icon loader started")
@@ -160,9 +186,16 @@ fn with_onboarding<R>(f: impl FnOnce(&mut Onboarding) -> R) -> Option<R> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::args()
+        .skip_while(|arg| arg != "--snapshot")
+        .nth(1)
+    {
+        return snapshot::run(std::path::Path::new(&folder));
+    }
     let path = settings_path();
     let upgrade = path.exists();
-    let settings = settings::load(&path);
+    let settings = settings::load_or_first_run(&path);
     if std::env::args().any(|arg| arg == "--autostart") && !settings.general.start_with_windows {
         return Ok(());
     }
@@ -170,9 +203,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
 
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .select()?;
+    hud::select_backend()?;
 
     let popup = Popup::new()?;
     let about = AboutWindow::new()?;
@@ -180,6 +211,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let history = HistoryWindow::new()?;
     let tray = TexTray::new()?;
     let onboarding = OnboardingWindow::new()?;
+    hud::create()?;
     about.set_version(env!("CARGO_PKG_VERSION").into());
     settings_window.set_version(env!("CARGO_PKG_VERSION").into());
     let windows = Windows {
@@ -256,6 +288,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         let popup = popup.as_weak();
         move |path, pixels| {
             let _ = popup.upgrade_in_event_loop(move |popup| icon_loaded(&popup, path, pixels));
+        }
+    }));
+    let _ = META_LOADER.set(MetaLoader::start({
+        let popup = popup.as_weak();
+        move |generation, answers| {
+            let _ =
+                popup.upgrade_in_event_loop(move |popup| meta_loaded(&popup, generation, answers));
         }
     }));
     store();
@@ -482,10 +521,13 @@ fn winkey_handler(windows: &Windows, client: &SearchClient) -> impl Fn() + Send 
 }
 
 fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
+    REOPEN.with_borrow_mut(|reopen| *reopen = Some((windows.clone(), client.clone())));
     popup.on_dismissed({
         let popup = popup.as_weak();
         move || {
-            if let Some(popup) = popup.upgrade() {
+            if let Some(popup) = popup.upgrade()
+                && !disarm(&popup)
+            {
                 close_popup(&popup);
             }
         }
@@ -518,6 +560,19 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let client = client.clone();
         move |_| {
             if let Some(popup) = popup.upgrade() {
+                settle_chip(&popup);
+                disarm(&popup);
+                search(&popup, &client);
+            }
+        }
+    });
+    popup.on_chip_removed({
+        let popup = popup.as_weak();
+        let client = client.clone();
+        move || {
+            if let Some(popup) = popup.upgrade() {
+                remove_chip(&popup);
+                disarm(&popup);
                 search(&popup, &client);
             }
         }
@@ -527,6 +582,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let client = client.clone();
         move |_| {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 search(&popup, &client);
             }
         }
@@ -535,6 +591,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move |step| {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 move_selection(&popup, step);
             }
         }
@@ -543,6 +600,9 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move |index| {
             if let Some(popup) = popup.upgrade() {
+                if index != popup.get_selected() {
+                    disarm(&popup);
+                }
                 if popup.get_mask_mode() {
                     select_mask(&popup, usize::try_from(index).ok().map(Selection::Row));
                 } else {
@@ -556,6 +616,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         move || {
             if let Some(popup) = popup.upgrade() {
+                disarm(&popup);
                 if popup.get_mask_mode() {
                     if popup.get_has_mask_card() {
                         select_mask(&popup, Some(Selection::Answer));
@@ -576,6 +637,7 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
                 } else if popup.get_has_answer() {
                     let _ = write_text(&popup.get_answer().copy);
                     close_popup(&popup);
+                    hud::show(false);
                 }
             }
         }
@@ -583,12 +645,12 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
     popup.on_activate({
         let popup = popup.as_weak();
         let client = client.clone();
-        move |index, alternate| {
+        move |index, alternate, repeat| {
             if let Some(popup) = popup.upgrade() {
                 if popup.get_mask_mode() {
                     activate_mask(&popup, index, &client);
                 } else {
-                    activate(&popup, index, alternate);
+                    activate(&popup, index, alternate, repeat);
                 }
             }
         }
@@ -613,17 +675,49 @@ fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
         let popup = popup.as_weak();
         let windows = windows.clone();
         move |index| {
-            let Some(popup) = popup.upgrade() else {
-                return;
-            };
-            let Some(row) = usize::try_from(index)
-                .ok()
-                .and_then(|index| popup.get_rows().row_data(index))
-            else {
-                return;
-            };
-            if row.readable {
-                reader_client::open(&windows, std::path::Path::new(row.path.as_str()));
+            if let Some(popup) = popup.upgrade() {
+                read_row(&popup, &windows, index);
+            }
+        }
+    });
+    popup.on_copy_path({
+        let popup = popup.as_weak();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                copy_path(&popup, index);
+            }
+        }
+    });
+    popup.on_open_admin({
+        let popup = popup.as_weak();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                open_as_admin(&popup, index);
+            }
+        }
+    });
+    popup.on_actions_requested({
+        let popup = popup.as_weak();
+        move || {
+            if let Some(popup) = popup.upgrade() {
+                open_actions(&popup);
+            }
+        }
+    });
+    popup.on_panel_filter_edited({
+        let popup = popup.as_weak();
+        move |text| {
+            if let Some(popup) = popup.upgrade() {
+                popup.set_panel_rows(filter_actions(&popup, &text));
+            }
+        }
+    });
+    popup.on_panel_run({
+        let popup = popup.as_weak();
+        let windows = windows.clone();
+        move |index| {
+            if let Some(popup) = popup.upgrade() {
+                run_action(&popup, &windows, index);
             }
         }
     });
@@ -1253,8 +1347,14 @@ fn apply_settings(
     if new.general.language != old.general.language {
         app::apply_language(new.general.language);
     }
-    if new.general.theme != old.general.theme {
+    if new.general.theme != old.general.theme
+        || new.general.design != old.general.design
+        || new.general.animations != old.general.animations
+    {
         apply_theme(windows);
+    }
+    if new.general.design != old.general.design {
+        reshape_windows(windows);
     }
     if let Some(popup) = windows.popup.upgrade() {
         apply_categories(&popup, &new);
@@ -1318,8 +1418,25 @@ fn rgb(value: u32) -> slint::Color {
     slint::Color::from_rgb_u8((value >> 16) as u8, (value >> 8) as u8, value as u8)
 }
 
+fn rgba(value: theme::Rgba) -> slint::Color {
+    let value = value.0;
+    slint::Color::from_argb_u8(
+        value as u8,
+        (value >> 24) as u8,
+        (value >> 16) as u8,
+        (value >> 8) as u8,
+    )
+}
+
 /// Copies a design into one window's `Tokens` (each window has its own copy of the global).
-fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dark: bool) {
+/// `motion` is the `[fast, base]` animation durations in milliseconds, see `theme::motion_ms`.
+fn apply_design(
+    tokens: &Tokens<'_>,
+    artwork: &Artwork<'_>,
+    design: &Design,
+    dark: bool,
+    motion: [u32; 2],
+) {
     let c = theme::colors(design, dark);
     tokens.set_action(rgb(c.action));
     tokens.set_action_strong(rgb(c.action_strong));
@@ -1344,7 +1461,7 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_danger_bg(rgb(c.danger_bg));
     tokens.set_on_action(rgb(c.on_action));
     tokens.set_on_action_muted(rgb(c.on_action_muted));
-    tokens.set_selection(rgb(c.selection));
+    tokens.set_highlight_row(rgb(c.highlight_row));
     tokens.set_type_file(rgb(c.type_file));
     tokens.set_type_folder(rgb(c.type_folder));
     tokens.set_type_image(rgb(c.type_image));
@@ -1359,6 +1476,30 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_close_hover_ink(rgb(c.close_hover_ink));
     tokens.set_action_tint(rgb(c.action_tint));
     tokens.set_window_ring(rgb(c.window_ring));
+    tokens.set_paper_top(rgb(c.paper_top));
+    tokens.set_paper_bottom(rgb(c.paper_bottom));
+    tokens.set_window_border(rgb(c.window_border));
+    tokens.set_gloss(rgba(c.gloss));
+    tokens.set_shine(rgba(c.shine));
+    tokens.set_selection(rgba(c.selection));
+    tokens.set_selection_ring(rgba(c.selection_ring));
+    tokens.set_selection_shine(rgba(c.selection_shine));
+    tokens.set_selected_ink(rgb(c.selected_ink));
+    tokens.set_selected_muted(rgb(c.selected_muted));
+    tokens.set_segment_bg(rgb(c.segment_bg));
+    tokens.set_segment_on(rgb(c.segment_on));
+    tokens.set_keycap(rgb(c.keycap));
+    tokens.set_keycap_ring(rgb(c.keycap_ring));
+    tokens.set_tag(rgb(c.tag));
+    tokens.set_tag_ink(rgb(c.tag_ink));
+    tokens.set_tag_ring(rgb(c.tag_ring));
+    tokens.set_footer_top(rgb(c.footer_top));
+    tokens.set_footer_bottom(rgb(c.footer_bottom));
+    tokens.set_tab_top(rgb(c.tab_top));
+    tokens.set_tab_bottom(rgb(c.tab_bottom));
+    tokens.set_glass(design.glass);
+    tokens.set_motion_fast(i64::from(motion[0]));
+    tokens.set_motion(i64::from(motion[1]));
     let shadow = rgb(c.shadow);
     tokens.set_shadow(slint::Color::from_argb_u8(
         46,
@@ -1408,6 +1549,8 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     tokens.set_size_hero(t.size_hero);
     tokens.set_size_question(t.size_question);
     tokens.set_size_badge(t.size_badge);
+    tokens.set_weight_search(t.weight_search);
+    tokens.set_weight_result(t.weight_result);
 
     match design.art {
         Art::Mascot => {
@@ -1421,12 +1564,79 @@ fn apply_design(tokens: &Tokens<'_>, artwork: &Artwork<'_>, design: &Design, dar
     }
 }
 
+/// The design the user picked in Settings.
+fn active_design() -> &'static Design {
+    theme::design(with_app(|app| app.settings.general.design).id())
+}
+
+/// The animation durations the windows use now: the choice in Settings, and Windows' own
+/// setting while the choice is automatic.
+fn active_motion() -> [u32; 2] {
+    with_app(|app| {
+        theme::motion_ms(
+            theme::design(app.settings.general.design.id()),
+            app.settings.general.animations,
+            app.system_animations,
+        )
+    })
+}
+
+/// Reads "Show animations in Windows" again; the next `apply_theme` uses it.
+fn refresh_system_animations() {
+    let on = tex_platform::system_animations();
+    with_app(|app| app.system_animations = on);
+}
+
+/// Gives Settings the colors of each design in the current theme for its two thumbnails.
+fn fill_design_previews(window: &SettingsWindow, dark: bool) {
+    let preview = |design: &Design| {
+        let c = theme::colors(design, dark);
+        DesignPreview {
+            top: rgb(c.paper_top),
+            bottom: rgb(c.paper_bottom),
+            tab_top: rgb(c.tab_top),
+            tab_bottom: rgb(c.tab_bottom),
+            border: rgb(c.window_border),
+            selection: rgba(c.selection),
+            ring: rgba(c.selection_ring),
+            ink: rgb(c.ink),
+            muted: rgb(c.muted),
+            selected_ink: rgb(c.selected_ink),
+        }
+    };
+    window.set_classic_preview(preview(theme::design(DesignChoice::Classic.id())));
+    window.set_glass_preview(preview(theme::design(DesignChoice::Glass.id())));
+}
+
+/// Cuts the open popup windows again with the active design's radii.
+fn reshape_windows(windows: &Windows) {
+    if let Some(popup) = windows.popup.upgrade()
+        && popup.window().is_visible()
+    {
+        shape_window(
+            popup.window(),
+            popup.get_tab_width(),
+            popup.get_tab_height(),
+        );
+    }
+    if let Some(history) = windows.history.upgrade()
+        && history.window().is_visible()
+    {
+        shape_window(
+            history.window(),
+            history.get_tab_width(),
+            history.get_tab_height(),
+        );
+    }
+}
+
 fn apply_theme(windows: &Windows) {
     let scheme = app::color_scheme(with_app(|app| {
         app.theme_preview.unwrap_or(app.settings.general.theme)
     }));
     let dark = scheme == ColorScheme::Dark;
-    let design = theme::design(theme::DEFAULT);
+    let design = active_design();
+    let motion = active_motion();
     if let Some(popup) = windows.popup.upgrade() {
         popup.set_scheme(scheme);
         apply_design(
@@ -1434,6 +1644,7 @@ fn apply_theme(windows: &Windows) {
             &popup.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(about) = windows.about.upgrade() {
@@ -1443,6 +1654,7 @@ fn apply_theme(windows: &Windows) {
             &about.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(settings) = windows.settings.upgrade() {
@@ -1452,7 +1664,9 @@ fn apply_theme(windows: &Windows) {
             &settings.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
+        fill_design_previews(&settings, dark);
     }
     if let Some(history) = windows.history.upgrade() {
         history.set_scheme(scheme);
@@ -1461,6 +1675,7 @@ fn apply_theme(windows: &Windows) {
             &history.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     if let Some(onboarding) = windows.onboarding.upgrade() {
@@ -1469,6 +1684,7 @@ fn apply_theme(windows: &Windows) {
             &onboarding.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     }
     reader_client::each(|reader| {
@@ -1478,6 +1694,7 @@ fn apply_theme(windows: &Windows) {
             &reader.global::<Artwork>(),
             design,
             dark,
+            motion,
         );
     });
 }
@@ -1512,6 +1729,15 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
         Theme::Light => 1,
         Theme::Dark => 2,
     });
+    window.set_design(match general.design {
+        DesignChoice::Classic => 0,
+        DesignChoice::Glass => 1,
+    });
+    window.set_animations(match general.animations {
+        Animations::Auto => 0,
+        Animations::On => 1,
+        Animations::Off => 2,
+    });
     window.set_hotkey_text(app.shortcut().display().into());
     window.set_hotkey_keys(keys_model(&app.shortcut()));
     window.set_hotkey_error(if app.hotkey_failed { 3 } else { 0 });
@@ -1521,6 +1747,7 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_start_with_windows(general.start_with_windows);
     window.set_auto_update(general.auto_update);
     window.set_remote_images(general.remote_images);
+    window.set_copy_hud(general.copy_hud);
     window.set_popup_monitor(match general.popup_monitor {
         PopupMonitor::Cursor => 0,
         PopupMonitor::Primary => 1,
@@ -1535,6 +1762,8 @@ fn fill_settings(window: &SettingsWindow, app: &AppState) {
     window.set_include_hidden(search.include_hidden);
     window.set_calculator(search.calculator);
     window.set_suggestions(search.suggestions);
+    window.set_window_commands(search.window_commands);
+    window.set_system_commands(search.system_commands);
     window.set_include_system(search.include_system);
     window.set_show_apps(search.show_apps);
     window.set_show_files(search.show_files);
@@ -1633,10 +1862,20 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
         2 => Theme::Dark,
         _ => Theme::System,
     };
+    general.design = match window.get_design() {
+        1 => DesignChoice::Glass,
+        _ => DesignChoice::Classic,
+    };
+    general.animations = match window.get_animations() {
+        1 => Animations::On,
+        2 => Animations::Off,
+        _ => Animations::Auto,
+    };
     general.windows_key = window.get_windows_key();
     general.start_with_windows = window.get_start_with_windows();
     general.auto_update = window.get_auto_update();
     general.remote_images = window.get_remote_images();
+    general.copy_hud = window.get_copy_hud();
     general.popup_monitor = match window.get_popup_monitor() {
         1 => PopupMonitor::Primary,
         _ => PopupMonitor::Cursor,
@@ -1652,6 +1891,8 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
     search.include_hidden = window.get_include_hidden();
     search.calculator = window.get_calculator();
     search.suggestions = window.get_suggestions();
+    search.window_commands = window.get_window_commands();
+    search.system_commands = window.get_system_commands();
     search.include_system = window.get_include_system();
     search.show_apps = window.get_show_apps();
     search.show_files = window.get_show_files();
@@ -1705,6 +1946,7 @@ fn show_settings(windows: &Windows, client: &SearchClient, tab: Option<i32>) {
     let Some(window) = windows.settings.upgrade() else {
         return;
     };
+    refresh_system_animations();
     apply_theme(windows);
     with_app(|app| fill_settings(&window, app));
     show_update_status(windows, &with_updates(|updates| updates.status.clone()));
@@ -1966,14 +2208,15 @@ fn shape_window(window: &slint::Window, tab_width: f32, tab_height: f32) {
     };
     let scale = window.scale_factor();
     let size = window.size();
-    let radius = theme::design(theme::DEFAULT).shape.radius_tab;
+    let (tab_radius, body_radius) = active_design().cut_radii();
     shape_tabbed_window(
         hwnd,
         size.width as i32,
         size.height as i32,
         placement::physical(tab_width, scale),
         placement::physical(tab_height, scale),
-        placement::physical(radius, scale),
+        placement::physical(tab_radius, scale),
+        placement::physical(body_radius, scale),
     );
 }
 
@@ -1983,6 +2226,8 @@ fn hide_popup(popup: &Popup) {
         with_app(|app| app.closed_at = Some(Instant::now()));
     }
     leave_mask(popup);
+    disarm(popup);
+    popup.invoke_close_panel();
     lock_foreground(false);
     let _ = popup.hide();
 }
@@ -2007,24 +2252,32 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         return;
     };
     let seed = with_app(|app| app.mask_seed.take());
+    refresh_system_animations();
     apply_theme(windows);
     let (keep, monitor) = with_app(|app| {
-        let keep = app.closed_at.is_some_and(|closed_at| {
-            app.settings
-                .search
-                .keep_last_search
-                .keeps(closed_at, Instant::now())
-        });
+        let keep = std::mem::take(&mut app.reopen_keeps)
+            || app.closed_at.is_some_and(|closed_at| {
+                app.settings
+                    .search
+                    .keep_last_search
+                    .keeps(closed_at, Instant::now())
+            });
         (keep, app.settings.general.popup_monitor)
     });
-    let keep = keep && seed.is_none() && !popup.get_query().trim().is_empty();
+    let keep = keep && seed.is_none() && !full_query(&popup).trim().is_empty();
     if !keep {
         popup.invoke_reset();
         popup.set_rows(ModelRc::default());
+        set_tab_counts(&popup, None);
         popup.set_selected(-1);
         popup.set_has_answer(false);
         popup.set_answer_selected(false);
         leave_mask(&popup);
+    }
+    META.with_borrow_mut(MetaCache::clear);
+    if keep {
+        request_visible_meta(&popup);
+    } else {
         show_home(&popup);
     }
     popup.set_status_indexing("".into());
@@ -2038,6 +2291,8 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
         PopupMonitor::Cursor => work_area_under_cursor(),
         PopupMonitor::Primary => primary_work_area(),
     };
+    with_app(|app| app.hud_area = area);
+    hud::hide();
     if let Some(area) = area {
         let (x, y) = placement::popup_origin(&area, placement::POPUP_WIDTH);
         popup.window().set_position(PhysicalPosition::new(x, y));
@@ -2047,10 +2302,27 @@ fn show_popup(windows: &Windows, client: &SearchClient) {
     } else {
         foreground_window()
     };
-    with_app(|app| app.previous_foreground = previous);
+    let target = with_app(|app| app.settings.search.window_commands)
+        .then(|| window_info(previous))
+        .flatten();
+    popup.set_window_title(
+        target
+            .as_ref()
+            .map(|info| window_cmd::cut_title(&info.title))
+            .unwrap_or_default()
+            .into(),
+    );
+    with_app(|app| {
+        app.previous_foreground = previous;
+        app.window_target = target.map(|info| (previous, info));
+        app.hibernate = hibernate_allowed();
+    });
+    popup.set_entering(true);
     if popup.show().is_err() {
         return;
     }
+    let _ = popup.get_enter_alpha();
+    popup.set_entering(false);
     popup
         .window()
         .with_winit_window(|window| window.set_skip_taskbar(true));
@@ -2110,10 +2382,79 @@ fn open_mask_seed(popup: &Popup, client: &SearchClient, text: String) {
         app.mask_chosen = 0;
         app.mask_seed_text = Some(text);
     });
-    let end = query.len();
-    popup.set_query(query.into());
+    set_full_query(popup, &query);
     search(popup, client);
-    popup.invoke_cursor_to(end as i32);
+    popup.invoke_cursor_to(popup.get_query().len() as i32);
+}
+
+/// The query as the commands read it: the command chip, a space and the search field's text.
+fn full_query(popup: &Popup) -> String {
+    let chip = popup.get_command_chip();
+    if chip.is_empty() {
+        popup.get_query().to_string()
+    } else {
+        format!("{chip} {}", popup.get_query())
+    }
+}
+
+/// Puts `query` in the search field, taking its command word out as the chip.
+fn set_full_query(popup: &Popup, query: &str) {
+    match mask_cmd::split_chip(query) {
+        Some((word, rest)) => {
+            set_chip(popup, word);
+            popup.set_query(rest.into());
+        }
+        None => {
+            popup.set_command_chip("".into());
+            popup.set_query(query.into());
+        }
+    }
+}
+
+fn set_chip(popup: &Popup, word: &str) {
+    let kind = match mask_cmd::command_kind(word) {
+        Some(mask_cmd::Kind::Clean) | None => 0,
+        Some(mask_cmd::Kind::Format) => 1,
+        Some(mask_cmd::Kind::Generate) => 2,
+    };
+    popup.set_chip_kind(kind);
+    popup.set_command_chip(word.into());
+}
+
+/// After an edit of the search field: a command word followed by a space becomes the chip, keeping
+/// the cursor where it was in the text that stays; with a chip, spaces at the start of the field
+/// are dropped, so the chip's word and the text stay apart.
+fn settle_chip(popup: &Popup) {
+    let text = popup.get_query();
+    let cursor = usize::try_from(popup.get_field_cursor()).unwrap_or(0);
+    if popup.get_command_chip().is_empty() {
+        let Some((word, rest)) = mask_cmd::split_chip(&text) else {
+            return;
+        };
+        let cursor = cursor
+            .saturating_sub(text.len() - rest.len())
+            .min(rest.len());
+        set_chip(popup, word);
+        popup.set_query(rest.into());
+        popup.invoke_cursor_to(cursor as i32);
+    } else {
+        let rest = text.trim_start();
+        if rest.len() != text.len() {
+            let cursor = cursor.saturating_sub(text.len() - rest.len());
+            popup.set_query(rest.into());
+            popup.invoke_cursor_to(cursor as i32);
+        }
+    }
+}
+
+/// Backspace at the start of the field with a chip: the word comes back as text, without the
+/// space, and the cursor goes to its end.
+fn remove_chip(popup: &Popup) {
+    let word = popup.get_command_chip();
+    let text = format!("{word}{}", popup.get_query());
+    popup.set_command_chip("".into());
+    popup.set_query(text.into());
+    popup.invoke_cursor_to(word.len() as i32);
 }
 
 /// Shows the calculator's card for the current query, selecting it, or hides it and gives the
@@ -2127,7 +2468,7 @@ fn calculate(popup: &Popup) {
     });
     let context = tex_calc::Context::now(app::calc_locale(language));
     let answer = if enabled && popup.get_filter() == 0 {
-        tex_calc::evaluate(&popup.get_query(), &context)
+        tex_calc::evaluate(&full_query(popup), &context)
     } else {
         None
     };
@@ -2167,15 +2508,19 @@ fn calculate(popup: &Popup) {
 }
 
 fn search(popup: &Popup, client: &SearchClient) {
-    let query = popup.get_query();
+    let query = full_query(popup);
     popup.set_expanded(!query.trim().is_empty());
+    popup.set_empty_query(window_cmd::cut_title(query.trim()).into());
+    popup.set_home(false);
     if let Some(command) = mask_cmd::parse(&query).filter(|_| popup.get_filter() == 0) {
+        set_tab_counts(popup, None);
         mask_panel(popup, &command);
         return;
     }
     leave_mask(popup);
     calculate(popup);
     if query.trim().is_empty() {
+        set_tab_counts(popup, None);
         show_home(popup);
         return;
     }
@@ -2185,6 +2530,15 @@ fn search(popup: &Popup, client: &SearchClient) {
         current_filter(popup),
         with_app(|app| app::search_options(&app.settings.search)),
     );
+}
+
+/// Shows the results of each category on the tabs, or hides the numbers.
+fn set_tab_counts(popup: &Popup, totals: Option<Totals>) {
+    let number =
+        |count: Option<u32>| count.map_or(-1, |count| i32::try_from(count).unwrap_or(i32::MAX));
+    popup.set_apps_count(number(totals.map(|totals| totals.apps)));
+    popup.set_folders_count(number(totals.map(|totals| totals.folders)));
+    popup.set_files_count(number(totals.map(|totals| totals.files)));
 }
 
 /// The popup with no query: the favorites, then the most used apps (when suggestions are on).
@@ -2210,6 +2564,8 @@ fn show_home(popup: &Popup) {
         home_rows(&favorites, &suggestions, &store_apps)
     });
     popup.set_expanded(!rows.is_empty());
+    popup.set_home(!rows.is_empty());
+    popup.set_hour(i32::from(local_time(now_ms()).hour));
     let model = result_model(&rows);
     for (index, suggested) in suggested_flags(&rows).into_iter().enumerate() {
         if let Some(mut row) = model.row_data(index)
@@ -2227,12 +2583,85 @@ fn show_home(popup: &Popup) {
 /// The popup's rows for `rows`, with their icons asked for and their favorite flags set.
 fn result_model(rows: &[Row]) -> ModelRc<ResultRow> {
     let viewer_exts = reader_client::viewer_extensions();
-    let model: Vec<ResultRow> = rows
+    let mut model: Vec<ResultRow> = rows
         .iter()
         .zip(header_counts(rows))
         .map(|(row, count)| to_result_row(row, count, &viewer_exts))
         .collect();
+    let now = now_ms();
+    let (generation, wanted) = META.with_borrow_mut(|cache| {
+        for row in model.iter_mut().filter(|row| row_wants_meta(row)) {
+            if let Some(Some(modified)) = cache.get(&row.path) {
+                (row.age_kind, row.age_value) = age(now, modified, local_time);
+            }
+        }
+        let paths = model
+            .iter()
+            .filter(|row| row_wants_meta(row))
+            .map(|row| row.path.as_str());
+        (cache.generation(), cache.wanted(paths))
+    });
+    request_meta(generation, wanted);
     ModelRc::new(VecModel::from(model))
+}
+
+fn row_wants_meta(row: &ResultRow) -> bool {
+    !row.header && wants_meta(&row.path, row.is_app)
+}
+
+fn request_meta(generation: u64, paths: Vec<String>) {
+    if !paths.is_empty()
+        && let Some(loader) = META_LOADER.get()
+    {
+        loader.request(generation, paths);
+    }
+}
+
+/// Asks for the dates of the rows already on screen that have none yet.
+fn request_visible_meta(popup: &Popup) {
+    let rows = popup.get_rows();
+    let paths: Vec<String> = (0..rows.row_count())
+        .filter_map(|index| rows.row_data(index))
+        .filter(row_wants_meta)
+        .map(|row| row.path.to_string())
+        .collect();
+    let (generation, wanted) = META.with_borrow_mut(|cache| {
+        (
+            cache.generation(),
+            cache.wanted(paths.iter().map(String::as_str)),
+        )
+    });
+    request_meta(generation, wanted);
+}
+
+/// Stores the dates read for the current popup opening and puts them on the visible rows,
+/// leaving the rest of the list as it is.
+fn meta_loaded(popup: &Popup, generation: u64, answers: Vec<(String, Option<i64>)>) {
+    let now = now_ms();
+    let kept: Vec<(String, i64)> = META.with_borrow_mut(|cache| {
+        answers
+            .into_iter()
+            .filter_map(|(path, modified)| {
+                cache
+                    .insert(generation, path.clone(), modified)
+                    .then_some(modified.map(|modified| (path, modified)))
+                    .flatten()
+            })
+            .collect()
+    });
+    if kept.is_empty() {
+        return;
+    }
+    let rows = popup.get_rows();
+    for index in 0..rows.row_count() {
+        let Some(mut row) = rows.row_data(index).filter(row_wants_meta) else {
+            continue;
+        };
+        if let Some((_, modified)) = kept.iter().find(|(path, _)| *path == row.path.as_str()) {
+            (row.age_kind, row.age_value) = age(now, *modified, local_time);
+            rows.set_row_data(index, row);
+        }
+    }
 }
 
 /// Ctrl+D or the star on a row: adds the row to the favorites or removes it. With no query the home
@@ -2245,7 +2674,10 @@ fn toggle_favorite(popup: &Popup, index: i32) {
         return;
     };
     let rows = popup.get_rows();
-    let Some(mut row) = rows.row_data(index).filter(|row| !row.header) else {
+    let Some(mut row) = rows
+        .row_data(index)
+        .filter(|row| !row.header && row.window_cmd < 0 && row.sys_cmd < 0)
+    else {
         return;
     };
     let favorite = Favorite {
@@ -2259,7 +2691,7 @@ fn toggle_favorite(popup: &Popup, index: i32) {
         app.save_favorites();
         now_favorite
     });
-    if !popup.get_query().trim().is_empty() {
+    if !full_query(popup).trim().is_empty() {
         row.favorite = now_favorite;
         rows.set_row_data(index, row);
         return;
@@ -2612,7 +3044,7 @@ fn select_mask(popup: &Popup, selection: Option<Selection>) {
     match selection.and_then(|selection| clip_at(popup, selection)) {
         Some(clip) => {
             with_app(|app| app.mask_chosen = clip);
-            if let Some(command) = mask_cmd::parse(&popup.get_query()) {
+            if let Some(command) = mask_cmd::parse(&full_query(popup)) {
                 show_mask(popup, &command);
             }
         }
@@ -2654,13 +3086,14 @@ fn copy_mask(popup: &Popup) {
     if let Some(text) = copy {
         let _ = write_text(&text);
         close_popup(popup);
+        hud::show(false);
     }
 }
 
 /// Enter on a line of the command panel: copies the result, or completes the query with the
 /// suggested mask and puts the cursor at its end.
 fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
-    let Some(command) = mask_cmd::parse(&popup.get_query()) else {
+    let Some(command) = mask_cmd::parse(&full_query(popup)) else {
         return;
     };
     let selection = usize::try_from(index).ok().map(Selection::Row);
@@ -2678,10 +3111,9 @@ fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
                 (name, view)
             });
             let query = mask_cmd::complete(&command, &view, &name);
-            let end = query.len();
-            popup.set_query(query.into());
+            set_full_query(popup, &query);
             search(popup, client);
-            popup.invoke_cursor_to(end as i32);
+            popup.invoke_cursor_to(popup.get_query().len() as i32);
         }
         mask_cmd::Action::ChooseGenerator(generator) => {
             let name = with_app(|app| {
@@ -2691,10 +3123,9 @@ fn activate_mask(popup: &Popup, index: i32, client: &SearchClient) {
                     .map_or_else(String::new, |generator| generator.name.clone())
             });
             let query = gen_cmd::complete(&command, &name);
-            let end = query.len();
-            popup.set_query(query.into());
+            set_full_query(popup, &query);
             search(popup, client);
-            popup.invoke_cursor_to(end as i32);
+            popup.invoke_cursor_to(popup.get_query().len() as i32);
         }
         mask_cmd::Action::Again => {
             with_app(|app| app.gen_cache = None);
@@ -2722,7 +3153,7 @@ fn recent_texts(windows: &Windows, texts: Vec<(i64, String)>) {
     };
     if waiting
         && popup.window().is_visible()
-        && let Some(command) = mask_cmd::parse(&popup.get_query())
+        && let Some(command) = mask_cmd::parse(&full_query(&popup))
     {
         show_mask(&popup, &command);
     }
@@ -2749,7 +3180,7 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             let Some(popup) = popup else {
                 return;
             };
-            if popup.get_query().trim().is_empty()
+            if full_query(&popup).trim().is_empty()
                 || popup.get_mask_mode()
                 || !latest.is(results.id)
             {
@@ -2760,25 +3191,42 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
             let (show_apps, favorites) = with_app(|app| {
                 let favorites: Vec<Favorite> = app
                     .favorites
-                    .matching(&popup.get_query(), filter, app.shown())
+                    .matching(&full_query(&popup), filter, app.shown())
                     .into_iter()
                     .cloned()
                     .collect();
                 (app.settings.search.show_apps, favorites)
             });
+            let totals = Totals::new(
+                results.counts,
+                store::extra_apps(&results.hits, &store_apps, &full_query(&popup), show_apps),
+            );
+            set_tab_counts(&popup, Some(totals));
             let hits = store::merge(
                 results.hits,
                 &store_apps,
-                &popup.get_query(),
+                &full_query(&popup),
                 filter,
                 show_apps,
                 (search_client::LIMIT as usize).saturating_sub(favorites.len()),
             );
             let favorites: Vec<&Favorite> = favorites.iter().collect();
             let rows = with_favorites(build_rows(&hits, &store_apps), &favorites, &store_apps);
+            let rows = command_rows(rows, &full_query(&popup), filter);
             let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
             let selected = step_selection(&is_item, None, 1);
+            disarm(&popup);
+            ensure_bin(&popup, &rows);
             let model = result_model(&rows);
+            let header = totals.without_favorites(&favorites);
+            for (index, total) in header_totals(&rows, header).into_iter().enumerate() {
+                if let Some(mut row) = model.row_data(index)
+                    && total > 0
+                {
+                    row.total = total as i32;
+                    model.set_row_data(index, row);
+                }
+            }
             popup.set_rows(model);
             popup.set_selected(if popup.get_answer_selected() {
                 -1
@@ -2811,9 +3259,19 @@ fn show_event(windows: &Windows, event: Event, latest: &Latest) {
         Event::Unavailable => {
             if let Some(popup) = popup {
                 if !popup.get_mask_mode() {
-                    popup.set_rows(ModelRc::default());
-                    popup.set_selected(-1);
+                    let rows =
+                        command_rows(Vec::new(), &full_query(&popup), current_filter(&popup));
+                    let is_item: Vec<bool> = rows.iter().map(Row::is_item).collect();
+                    disarm(&popup);
+                    ensure_bin(&popup, &rows);
+                    popup.set_rows(result_model(&rows));
+                    popup.set_selected(if popup.get_answer_selected() {
+                        -1
+                    } else {
+                        step_selection(&is_item, None, 1).map_or(-1, |index| index as i32)
+                    });
                 }
+                set_tab_counts(&popup, None);
                 popup.set_service_unavailable(true);
                 popup.set_searching(false);
             }
@@ -2847,14 +3305,161 @@ fn drive_row(volume: &VolumeStatus, separator: char) -> DriveRow {
     row
 }
 
+/// The tag shown on a row: 0 none, 1 App, 2 Store.
+fn result_tag(is_app: bool, path: &str) -> i32 {
+    match (is_app, store::is_store_path(path)) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
+}
+
+/// The popup row of a window command: its names and the part of the work area it takes.
+fn window_row(command: window_cmd::Command, name: &str, hint: &str) -> ResultRow {
+    let (fx, fy, fw, fh) = window_cmd::fractions(command);
+    ResultRow {
+        title: name.into(),
+        short_folder: hint.into(),
+        tag: 3,
+        window_cmd: command.index(),
+        sys_cmd: -1,
+        fx,
+        fy,
+        fw,
+        fh,
+        ..Default::default()
+    }
+}
+
+/// The popup row of a system command. The empty bin command also carries what the bin holds,
+/// once it is known.
+fn sys_row(
+    command: sys_cmd::Command,
+    name: &str,
+    hint: &str,
+    bin: Option<BinInfo>,
+    decimal: char,
+) -> ResultRow {
+    let mut row = ResultRow {
+        title: name.into(),
+        short_folder: hint.into(),
+        tag: 4,
+        window_cmd: -1,
+        sys_cmd: command.index(),
+        ..Default::default()
+    };
+    if command == sys_cmd::Command::EmptyBin {
+        fill_bin(&mut row, bin, decimal);
+    }
+    row
+}
+
+/// Puts the recycle bin's items and size on the empty bin row.
+fn fill_bin(row: &mut ResultRow, bin: Option<BinInfo>, decimal: char) {
+    let Some(info) = bin else {
+        return;
+    };
+    if info.items == 0 {
+        row.bin_state = 1;
+        return;
+    }
+    let size = size_parts(info.bytes, decimal);
+    row.bin_state = 2;
+    row.bin_items = i32::try_from(info.items).unwrap_or(i32::MAX);
+    row.bin_size = size.value.into();
+    row.bin_unit = size.unit;
+}
+
+/// The rows of a search plus the window and system commands the query asks for, when they are
+/// available.
+fn command_rows(rows: Vec<Row>, query: &str, filter: Filter) -> Vec<Row> {
+    let (windows, system, english) = with_app(|app| {
+        let all_tab = filter == Filter::All;
+        (
+            window_available(
+                app.settings.search.window_commands,
+                all_tab,
+                app.window_target.is_some(),
+                false,
+            ),
+            system_available(app.settings.search.system_commands, all_tab, false)
+                .then_some(app.hibernate),
+            english(&app.settings),
+        )
+    });
+    with_commands(rows, query, english, windows, system)
+}
+
+/// Starts reading the recycle bin, once for each popup opening, when its row is about to show.
+fn ensure_bin(popup: &Popup, rows: &[Row]) {
+    let wanted = rows.iter().any(|row| {
+        matches!(
+            row,
+            Row::System {
+                command: sys_cmd::Command::EmptyBin,
+                ..
+            }
+        )
+    });
+    let generation = META.with_borrow(|cache| cache.generation());
+    if !wanted || !with_app(|app| app.bin.want(generation)) {
+        return;
+    }
+    let popup = popup.as_weak();
+    std::thread::spawn(move || {
+        let info = recycle_bin();
+        let _ = popup.upgrade_in_event_loop(move |popup| bin_loaded(&popup, generation, info));
+    });
+}
+
+/// The bin was read: shows it on the empty bin row, unless the popup was opened again meanwhile.
+fn bin_loaded(popup: &Popup, generation: u64, info: Option<BinInfo>) {
+    if META.with_borrow(|cache| cache.generation()) != generation
+        || !with_app(|app| app.bin.set(generation, info))
+    {
+        return;
+    }
+    let decimal = app::decimal_separator(with_app(|app| app.settings.general.language));
+    let rows = popup.get_rows();
+    for index in 0..rows.row_count() {
+        if let Some(mut row) = rows.row_data(index)
+            && row.sys_cmd == sys_cmd::Command::EmptyBin.index()
+        {
+            fill_bin(&mut row, info, decimal);
+            rows.set_row_data(index, row);
+        }
+    }
+}
+
 fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
     match row {
         Row::Header(category) => ResultRow {
             header: true,
             category: category.index(),
             count: count as i32,
+            window_cmd: -1,
+            sys_cmd: -1,
             ..Default::default()
         },
+        Row::Window {
+            command,
+            name,
+            hint,
+        } => window_row(*command, name, hint),
+        Row::System {
+            command,
+            name,
+            hint,
+        } => {
+            let generation = META.with_borrow(|cache| cache.generation());
+            let (bin, decimal) = with_app(|app| {
+                (
+                    app.bin.info(generation),
+                    app::decimal_separator(app.settings.general.language),
+                )
+            });
+            sys_row(*command, name, hint, bin, decimal)
+        }
         Row::Item {
             name,
             folder,
@@ -2870,9 +3475,13 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
                 path: path.as_str().into(),
                 is_dir: *is_dir,
                 is_app: *is_app,
+                store: store::is_store_path(path),
                 readable: readable(name, *is_dir, *is_app, viewer_exts),
                 file_icon: file_icon(name).index(),
                 favorite: with_app(|app| app.favorites.contains(path)),
+                tag: result_tag(*is_app, path),
+                window_cmd: -1,
+                sys_cmd: -1,
                 ..Default::default()
             };
             if wants_icon(path, *is_dir, *is_app) {
@@ -2894,20 +3503,197 @@ fn to_result_row(row: &Row, count: usize, viewer_exts: &[String]) -> ResultRow {
     }
 }
 
+/// Runs `command` on `window`. `true` when it was applied (or there was nothing to restore), `false`
+/// when the window is gone or Windows refused. Where the window was is kept only after a success.
+fn run_window_command(window: isize, command: window_cmd::Command) -> bool {
+    use window_cmd::Command;
+    let Some(info) = window_info(window) else {
+        return false;
+    };
+    let area = info.area.rect();
+    let applied = match command {
+        Command::Maximize => maximize_window(window),
+        Command::Restore => {
+            if info.maximized || info.minimized {
+                return restore_window(window);
+            }
+            let saved = with_app(|app| app.window_before.get(&window).copied());
+            return saved.is_none_or(|frame| place_window(window, frame));
+        }
+        _ if command.is_display() => {
+            let areas: Vec<_> = monitors().iter().map(|monitor| monitor.rect()).collect();
+            let step = if command == Command::NextDisplay {
+                1
+            } else {
+                -1
+            };
+            let Some(from) = areas.iter().position(|other| *other == area) else {
+                return false;
+            };
+            let to = window_cmd::neighbor(&areas, from, step);
+            let frame = window_cmd::on_display(info.frame, areas[from], areas[to]);
+            let placed = place_window(window, frame);
+            if placed && info.maximized {
+                maximize_window(window);
+            }
+            placed
+        }
+        _ => window_cmd::target(command, area, info.frame)
+            .is_some_and(|frame| place_window(window, frame)),
+    };
+    if applied {
+        with_app(|app| {
+            if info.maximized {
+                app.window_before.remove(&window);
+            } else {
+                window_cmd::remember(&mut app.window_before, window, info.frame, |other| {
+                    window_info(other).is_some()
+                });
+            }
+        });
+    }
+    applied
+}
+
+/// Enter, a double click or the panel on a window command: applies it to the window that was in
+/// front and closes the popup, which gives the focus back to it. On failure the popup stays open.
+fn apply_window(popup: &Popup, index: i32) {
+    let Some(command) =
+        row_at_index(popup, index).and_then(|row| window_cmd::Command::from_index(row.window_cmd))
+    else {
+        return;
+    };
+    let target = with_app(|app| app.window_target.as_ref().map(|(window, _)| *window));
+    if target.is_some_and(|window| run_window_command(window, command)) {
+        close_popup(popup);
+    } else {
+        popup.invoke_show_toast(2);
+    }
+}
+
+/// Forgets the system command that waited for a second Enter. `true` when there was one.
+fn disarm(popup: &Popup) -> bool {
+    let was = with_app(|app| app.sys_pending.take()).is_some();
+    popup.set_armed_cmd(-1);
+    was
+}
+
+/// Enter, a double click or the panel on a system command. One that asks for confirmation is
+/// armed by the first press and runs on the next press that is not a key repeat; the others run
+/// at once. Closing the popup gives the focus back before the command runs.
+fn run_sys_row(popup: &Popup, index: i32, repeat: bool) {
+    let Some(command) =
+        row_at_index(popup, index).and_then(|row| sys_cmd::Command::from_index(row.sys_cmd))
+    else {
+        return;
+    };
+    let query = full_query(popup).to_string();
+    let press = with_app(|app| sys_cmd::press(app.sys_pending.as_ref(), command, &query, repeat));
+    match press {
+        sys_cmd::Press::Ignore => {}
+        sys_cmd::Press::Arm => {
+            let generation = META.with_borrow(|cache| cache.generation());
+            let empty = command == sys_cmd::Command::EmptyBin
+                && with_app(|app| app.bin.info(generation)).is_some_and(|info| info.items == 0);
+            if empty {
+                popup.invoke_show_toast(3);
+                return;
+            }
+            with_app(|app| {
+                app.sys_pending = Some(sys_cmd::Pending {
+                    command,
+                    armed_at_query: query,
+                });
+            });
+            popup.set_armed_cmd(command.index());
+        }
+        sys_cmd::Press::Run => {
+            disarm(popup);
+            execute_system(popup, command);
+        }
+    }
+}
+
+/// Closes the popup and runs `command`. The call goes on its own thread, since emptying the bin
+/// and telling the windows about the theme can take a while; when Windows refuses it the popup
+/// comes back with the same query and a toast.
+fn execute_system(popup: &Popup, command: sys_cmd::Command) {
+    use sys_cmd::Command;
+    let action = match command {
+        Command::OpenBin => {
+            if open_path("shell:RecycleBinFolder").is_ok() {
+                close_popup(popup);
+            } else {
+                popup.invoke_show_toast(4);
+            }
+            return;
+        }
+        Command::Lock => SystemAction::Lock,
+        Command::Sleep => SystemAction::Sleep,
+        Command::Hibernate => SystemAction::Hibernate,
+        Command::ScreenOff => SystemAction::ScreenOff,
+        Command::SignOut => SystemAction::SignOut,
+        Command::Restart => SystemAction::Restart,
+        Command::ShutDown => SystemAction::ShutDown,
+        Command::EmptyBin => SystemAction::EmptyBin,
+        Command::ToggleDark => SystemAction::ToggleDark,
+    };
+    close_popup(popup);
+    std::thread::spawn(move || {
+        if action == SystemAction::ScreenOff {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if !run_system(action) {
+            let _ = slint::invoke_from_event_loop(reopen_after_failure);
+        }
+    });
+}
+
+/// A system command failed: the popup opens again with the query it had and says so.
+fn reopen_after_failure() {
+    let Some((windows, client)) = REOPEN.with_borrow(Clone::clone) else {
+        return;
+    };
+    with_app(|app| app.reopen_keeps = true);
+    show_popup(&windows, &client);
+    if let Some(popup) = windows.popup.upgrade() {
+        popup.invoke_show_toast(4);
+    }
+}
+
 /// Opens the row, or shows it in its folder. `alternate` (Ctrl+Enter) does the action the
 /// Enter key setting does not.
-fn activate(popup: &Popup, index: i32, alternate: bool) {
+fn activate(popup: &Popup, index: i32, alternate: bool, repeat: bool) {
+    if let Some(row) = row_at_index(popup, index) {
+        if row.window_cmd >= 0 {
+            if !alternate {
+                apply_window(popup, index);
+            }
+            return;
+        }
+        if row.sys_cmd >= 0 {
+            if !alternate {
+                run_sys_row(popup, index, repeat);
+            }
+            return;
+        }
+    }
+    let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
+    open_row(popup, index, alternate != reveal_by_default);
+}
+
+/// Opens the row, or shows it in its folder when `reveal` (a Store app always opens).
+fn open_row(popup: &Popup, index: i32, reveal: bool) {
     let Some(row) = usize::try_from(index)
         .ok()
         .and_then(|index| popup.get_rows().row_data(index))
     else {
         return;
     };
-    if row.header {
+    if row.header || row.window_cmd >= 0 || row.sys_cmd >= 0 {
         return;
     }
-    let reveal_by_default = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
-    let reveal = alternate != reveal_by_default && !store::is_store_path(&row.path);
+    let reveal = reveal && !store::is_store_path(&row.path);
     let opened = if reveal {
         reveal_in_folder(&row.path)
     } else {
@@ -2923,6 +3709,183 @@ fn activate(popup: &Popup, index: i32, alternate: bool) {
             });
         }
         hide_popup(popup);
+    }
+}
+
+/// The selected popup row, when it is an item.
+fn row_at_index(popup: &Popup, index: i32) -> Option<ResultRow> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| popup.get_rows().row_data(index))
+        .filter(|row| !row.header)
+}
+
+fn read_row(popup: &Popup, windows: &Windows, index: i32) {
+    if let Some(row) = row_at_index(popup, index).filter(|row| row.readable) {
+        reader_client::open(windows, std::path::Path::new(row.path.as_str()));
+    }
+}
+
+/// Ctrl+Shift+C or the panel: copies the full path and keeps the popup open.
+fn copy_path(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index)
+        .filter(|row| !row.store && row.window_cmd < 0 && row.sys_cmd < 0)
+    else {
+        return;
+    };
+    if write_text(&row.path).is_ok() {
+        popup.invoke_show_toast(0);
+    }
+}
+
+/// The panel's "Copy name": the file name with its extension, or the title when the path has none.
+fn copy_name(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index)
+        .filter(|row| !row.store && row.window_cmd < 0 && row.sys_cmd < 0)
+    else {
+        return;
+    };
+    let name = std::path::Path::new(row.path.as_str())
+        .file_name()
+        .map_or_else(
+            || row.title.to_string(),
+            |name| name.to_string_lossy().into(),
+        );
+    if write_text(&name).is_ok() {
+        popup.invoke_show_toast(1);
+    }
+}
+
+/// Ctrl+Shift+Enter or the panel: runs an app with the administrator prompt. The popup closes
+/// first, because the prompt blocks until the user answers; a refused prompt is not an error.
+fn open_as_admin(popup: &Popup, index: i32) {
+    let Some(row) = row_at_index(popup, index).filter(|row| row.is_app && !row.store) else {
+        return;
+    };
+    hide_popup(popup);
+    if open_path_as_admin(&row.path) {
+        with_app(|app| {
+            if app.settings.search.suggestions {
+                app.usage.record(&row.path, usage::now());
+                app.save_usage();
+            }
+        });
+    }
+}
+
+/// Builds the panel rows of `entries` at the positions in `visible`, with the labels and keys the
+/// kit's `ActionLabels` holds. `swapped` tells that the second action of a pair is on Enter.
+fn panel_rows<C: ComponentHandle>(
+    window: &C,
+    entries: &[actions::Entry],
+    visible: &[usize],
+    swapped: bool,
+    favorite: bool,
+) -> ModelRc<PanelRow>
+where
+    for<'a> ActionLabels<'a>: slint::Global<'a, C>,
+{
+    let table = window.global::<ActionLabels>();
+    let labels = table.get_labels();
+    let mut previous = None;
+    let rows: Vec<PanelRow> = visible
+        .iter()
+        .filter_map(|&position| entries.get(position))
+        .map(|entry| {
+            let id = entry.action.id();
+            let row = PanelRow {
+                label: usize::try_from(actions::label_id(entry.action, favorite))
+                    .ok()
+                    .and_then(|index| labels.row_data(index))
+                    .unwrap_or_default(),
+                keys: table.invoke_keys(id, swapped),
+                separator_before: previous.is_some_and(|group| group != entry.group),
+            };
+            previous = Some(entry.group);
+            row
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// Ctrl+K or the "Actions" button: lists what the selected row can do.
+fn open_actions(popup: &Popup) {
+    let Some(row) = row_at_index(popup, popup.get_selected()) else {
+        return;
+    };
+    let facts = actions::RowFacts {
+        is_app: row.is_app,
+        is_store: row.store,
+        is_dir: row.is_dir,
+        readable: row.readable,
+        favorite: row.favorite,
+        suggested: row.suggested,
+        window_cmd: row.window_cmd >= 0,
+        sys_cmd: row.sys_cmd >= 0,
+    };
+    let reveal_first = with_app(|app| app.settings.search.enter_action == EnterAction::Reveal);
+    let entries = actions::popup_actions(&facts, reveal_first);
+    let swapped = reveal_first && !row.store;
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    popup.set_panel_rows(panel_rows(popup, &entries, &visible, swapped, row.favorite));
+    popup.set_panel_title(row.title);
+    PANEL.with_borrow_mut(|panel| {
+        *panel = PanelState {
+            entries,
+            visible,
+            swapped,
+            favorite: row.favorite,
+        };
+    });
+}
+
+/// The panel's search field changed: keeps the actions whose label has every word and returns
+/// the rows to show.
+fn filter_actions<C: ComponentHandle>(window: &C, text: &str) -> ModelRc<PanelRow>
+where
+    for<'a> ActionLabels<'a>: slint::Global<'a, C>,
+{
+    let labels: Vec<String> = window
+        .global::<ActionLabels>()
+        .get_labels()
+        .iter()
+        .map(|label| label.to_string())
+        .collect();
+    let (entries, swapped, favorite) =
+        PANEL.with_borrow(|panel| (panel.entries.clone(), panel.swapped, panel.favorite));
+    let visible = actions::filter(&entries, &labels, text, favorite);
+    let rows = panel_rows(window, &entries, &visible, swapped, favorite);
+    PANEL.with_borrow_mut(|panel| panel.visible = visible);
+    rows
+}
+
+/// The action on the panel row `index`, as the filter leaves them.
+fn panel_action(index: i32) -> Option<actions::Action> {
+    PANEL.with_borrow(|panel| {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| panel.visible.get(index))
+            .and_then(|&position| panel.entries.get(position))
+            .map(|entry| entry.action)
+    })
+}
+
+/// Enter or a click on a panel row: does what the shortcut of that action does.
+fn run_action(popup: &Popup, windows: &Windows, index: i32) {
+    let action = panel_action(index);
+    let selected = popup.get_selected();
+    match action {
+        Some(actions::Action::Open) => open_row(popup, selected, false),
+        Some(actions::Action::Reveal) => open_row(popup, selected, true),
+        Some(actions::Action::OpenAsAdmin) => open_as_admin(popup, selected),
+        Some(actions::Action::Read) => read_row(popup, windows, selected),
+        Some(actions::Action::CopyPath) => copy_path(popup, selected),
+        Some(actions::Action::CopyName) => copy_name(popup, selected),
+        Some(actions::Action::ToggleFavorite) => toggle_favorite(popup, selected),
+        Some(actions::Action::RemoveSuggestion) => remove_suggestion(popup, selected),
+        Some(actions::Action::Apply) => apply_window(popup, selected),
+        Some(actions::Action::Run) => run_sys_row(popup, selected, false),
+        _ => {}
     }
 }
 
@@ -3020,6 +3983,16 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             }
         }
     });
+    window.on_step_grid({
+        let window = window.as_weak();
+        move |dx, dy, columns| {
+            if let Some(window) = window.upgrade() {
+                let columns = usize::try_from(columns).unwrap_or(1);
+                with_history(|history| history.list.step_grid(dx as isize, dy as isize, columns));
+                sync_selection(&window);
+            }
+        }
+    });
     window.on_select({
         let window = window.as_weak();
         move |index| {
@@ -3100,6 +4073,30 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             show_settings(&windows, &client, Some(CLIPBOARD_TAB));
         }
     });
+    window.on_actions_requested({
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                open_history_actions(&window);
+            }
+        }
+    });
+    window.on_panel_filter_edited({
+        let window = window.as_weak();
+        move |text| {
+            if let Some(window) = window.upgrade() {
+                window.set_panel_rows(filter_actions(&window, &text));
+            }
+        }
+    });
+    window.on_panel_run({
+        let window = window.as_weak();
+        move |index| {
+            if let (Some(window), Some(action)) = (window.upgrade(), panel_action(index)) {
+                window.invoke_perform_action(action.id());
+            }
+        }
+    });
     window.on_mask({
         let window = window.as_weak();
         let windows = windows.clone();
@@ -3116,6 +4113,32 @@ fn wire_history(window: &HistoryWindow, windows: &Windows, client: &SearchClient
             with_app(|app| app.mask_seed = Some(text));
             show_popup(&windows, &client);
         }
+    });
+}
+
+/// Ctrl+K or the "Actions" button: lists what the selected entry can do.
+fn open_history_actions(window: &HistoryWindow) {
+    let Some(row) = row_at(window, window.get_selected()) else {
+        return;
+    };
+    let paste_default = window.get_paste_by_default();
+    let entries = actions::history_actions(row.kind == 0, paste_default);
+    let swapped = !paste_default;
+    let visible: Vec<usize> = (0..entries.len()).collect();
+    window.set_panel_rows(panel_rows(
+        window,
+        &entries,
+        &visible,
+        swapped,
+        row.favorite,
+    ));
+    PANEL.with_borrow_mut(|panel| {
+        *panel = PanelState {
+            entries,
+            visible,
+            swapped,
+            favorite: row.favorite,
+        };
     });
 }
 
@@ -3149,6 +4172,7 @@ fn show_history(windows: &Windows) {
         return;
     };
     let target = foreground_window();
+    refresh_system_animations();
     apply_theme(windows);
     let (monitor, paused, paste) = with_app(|app| {
         app.paste_target = target;
@@ -3169,13 +4193,18 @@ fn show_history(windows: &Windows) {
         PopupMonitor::Cursor => work_area_under_cursor(),
         PopupMonitor::Primary => primary_work_area(),
     };
+    with_app(|app| app.hud_area = area);
+    hud::hide();
     if let Some(area) = area {
         let (x, y) = placement::popup_origin(&area, placement::HISTORY_WIDTH);
         window.window().set_position(PhysicalPosition::new(x, y));
     }
+    window.set_entering(true);
     if window.show().is_err() {
         return;
     }
+    let _ = window.get_enter_alpha();
+    window.set_entering(false);
     window.window().with_winit_window(|window| {
         window.set_skip_taskbar(true);
         window.focus_window();
@@ -3194,6 +4223,7 @@ fn hide_history(window: &HistoryWindow) {
     window.set_editing(false);
     window.set_confirm_delete(false);
     clear_content(window);
+    clear_detail(window);
     with_history(|history| {
         history.client.cancel_search();
         history.list = HistoryList::default();
@@ -3346,20 +4376,27 @@ fn clipboard_event(windows: &Windows, event: ClipboardEvent) {
             }
         }
         ClipboardEvent::Usage(_) => {}
+        ClipboardEvent::Detail(id, detail) => {
+            if visible {
+                detail_arrived(&window, id, detail);
+            }
+        }
         ClipboardEvent::RecentText(_) => {}
     }
 }
 
 fn history_rows(rows: &[Summary]) -> Vec<HistoryRow> {
     let now = local_time(now_ms());
-    let decimal = app::decimal_separator(with_app(|app| app.settings.general.language));
+    let language = with_app(|app| app.settings.general.language);
+    let decimal = app::decimal_separator(language);
+    let twelve_hour = app::is_english(language);
     rows.iter()
-        .map(|row| history_row(row, now, decimal))
+        .map(|row| history_row(row, now, decimal, twelve_hour))
         .collect()
 }
 
-fn history_row(summary: &Summary, now: LocalTime, decimal: char) -> HistoryRow {
-    let when = when_parts(local_time(summary.copied_at), now);
+fn history_row(summary: &Summary, now: LocalTime, decimal: char, twelve_hour: bool) -> HistoryRow {
+    let when = when_parts(local_time(summary.copied_at), now, twelve_hour);
     let size = size_parts(summary.size, decimal);
     let pixels =
         |value: Option<u32>| value.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
@@ -3462,6 +4499,7 @@ fn row_changed(window: &HistoryWindow, summary: &Summary) {
         window.set_editing(false);
         window.set_action_error(0);
         show_content(window);
+        with_history(|history| history.client.send(ClipboardCommand::Detail(summary.id)));
     }
     if history_filter(window) == HistoryFilter::Favorites && !summary.favorite {
         remove_rows(window, &[summary.id]);
@@ -3519,12 +4557,12 @@ fn sync_selection(window: &HistoryWindow) {
     });
     window.set_selected_headers(headers as i32);
     if changed {
-        window.set_expanded(true);
         window.set_renaming(false);
         window.set_editing(false);
         window.set_confirm_delete(false);
         window.set_action_error(0);
         show_content(window);
+        request_detail(window);
     }
 }
 
@@ -3543,6 +4581,63 @@ fn show_content(window: &HistoryWindow) {
             }
         }
     });
+}
+
+/// Clears the detail pane and asks the worker for the selected entry's detail. Every selection
+/// change asks again: the worker answers only the newest, and `detail_arrived` drops the rest.
+fn request_detail(window: &HistoryWindow) {
+    clear_detail(window);
+    with_history(|history| {
+        if let Some(id) = history.shown {
+            history.client.send(ClipboardCommand::Detail(id));
+        }
+    });
+}
+
+fn clear_detail(window: &HistoryWindow) {
+    window.set_detail_kind(-1);
+    window.set_detail_text(SharedString::default());
+    window.set_detail_image(Image::default());
+    window.set_detail_source(SharedString::default());
+    window.set_detail_chars(0);
+    window.set_detail_words(0);
+}
+
+/// Shows the detail of the selected entry; an answer for another entry is dropped.
+fn detail_arrived(window: &HistoryWindow, id: i64, detail: Option<Detail>) {
+    if with_history(|history| history.shown) != Some(id) {
+        return;
+    }
+    let Some(detail) = detail else {
+        return;
+    };
+    clear_detail(window);
+    window.set_detail_source(source_name(detail.source.as_deref()).into());
+    match detail.body {
+        DetailBody::Text {
+            head,
+            truncated,
+            chars,
+            words,
+        } => {
+            let count = |value: usize| i32::try_from(value).unwrap_or(i32::MAX);
+            window.set_detail_text(
+                if truncated {
+                    format!("{head}…")
+                } else {
+                    head
+                }
+                .into(),
+            );
+            window.set_detail_chars(count(chars));
+            window.set_detail_words(count(words));
+            window.set_detail_kind(0);
+        }
+        DetailBody::Image { image, .. } => {
+            window.set_detail_image(rgba_image(&image));
+            window.set_detail_kind(1);
+        }
+    }
 }
 
 /// Only one content request is on its way at a time; the newest selection is asked for
@@ -3595,8 +4690,6 @@ fn content_arrived(window: &HistoryWindow, visible: bool, id: i64, content: Opti
 fn clear_content(window: &HistoryWindow) {
     window.set_content_kind(-1);
     window.set_content_text(SharedString::default());
-    window.set_content_preview(SharedString::default());
-    window.set_content_image(Image::default());
 }
 
 fn set_content(window: &HistoryWindow, content: Option<&Content>) {
@@ -3604,25 +4697,10 @@ fn set_content(window: &HistoryWindow, content: Option<&Content>) {
     match content {
         Some(Content::Text(text)) => {
             window.set_content_text(text.as_str().into());
-            window.set_content_preview(preview(text).into());
             window.set_content_kind(0);
         }
-        Some(Content::Image { png, .. }) => match decode_png(png) {
-            Some(image) => {
-                window.set_content_image(rgba_image(&image));
-                window.set_content_kind(1);
-            }
-            None => window.set_content_kind(2),
-        },
+        Some(Content::Image { .. }) => window.set_content_kind(1),
         None => window.set_content_kind(2),
-    }
-}
-
-/// The start of a long text, so the panel lays out quickly.
-fn preview(text: &str) -> String {
-    match text.char_indices().nth(PREVIEW_CHARS) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text.to_string(),
     }
 }
 
@@ -3654,17 +4732,22 @@ fn pick(window: &HistoryWindow, index: i32, alternate: bool) {
 /// paste, the window that had the focus gets it back with Ctrl+V.
 fn finish_pick(window: &HistoryWindow, paste: bool) {
     let written = with_history(|history| match &history.content {
-        Some((id, Some(content))) if history.shown == Some(*id) => Some(write_content(content)),
+        Some((id, Some(content))) if history.shown == Some(*id) => Some((
+            write_content(content),
+            matches!(content, Content::Image { .. }),
+        )),
         _ => None,
     });
     match written {
-        Some(Ok(())) => {
+        Some((Ok(()), image)) => {
             hide_history(window);
             if paste {
                 paste_into(with_app(|app| app.paste_target));
+            } else {
+                hud::show(image);
             }
         }
-        Some(Err(_)) => window.set_action_error(2),
+        Some((Err(_), _)) => window.set_action_error(2),
         None => {}
     }
 }

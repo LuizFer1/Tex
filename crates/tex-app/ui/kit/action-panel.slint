@@ -1,0 +1,238 @@
+import { Tokens } from "../theme.slint";
+import { KeyList } from "keycap.slint";
+import { SelectionRing } from "selection.slint";
+import { TextField } from "text-field.slint";
+
+export struct PanelRow {
+    label: string,
+    keys: [string],
+    separator-before: bool,
+}
+
+/// The Ctrl+K panel. It fills the list area, dims it and holds a card in its bottom right
+/// corner. Place it only while it is open: it takes the focus when it is created.
+export component ActionPanel inherits Rectangle {
+    in property <string> title;
+    in property <[PanelRow]> rows;
+    in-out property <int> selected: 0;
+    in-out property <string> filter-text;
+    callback filter-edited(string);
+    callback run(int);
+    callback dismiss();
+
+    property <length> radius: Tokens.radius-card + 3px;
+    property <length> card-width: 340px;
+    // True until `init` has read the two values below once, so they can then animate to rest.
+    property <bool> entering: true;
+    property <float> veil-alpha: root.entering ? 0 : 1;
+    property <length> rise: root.entering ? 8px : 0px;
+    animate veil-alpha, rise {
+        duration: root.entering ? 0ms : Tokens.motion;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    function move(step: int) {
+        if root.rows.length > 0 {
+            root.selected = max(0, min(root.rows.length - 1, root.selected + step));
+        }
+    }
+
+    init => {
+        scope.focus();
+        if root.veil-alpha >= 0 && root.rise >= 0px {
+            root.entering = false;
+        }
+    }
+
+    Rectangle {
+        opacity: root.veil-alpha;
+        background: Tokens.ink.transparentize(0.94);
+        TouchArea {
+            clicked => {
+                root.dismiss();
+            }
+        }
+    }
+
+    shadow := Rectangle {
+        x: card.x;
+        y: card.y + 2px;
+        width: card.width;
+        height: card.height;
+        border-radius: root.radius;
+        background: Tokens.shadow;
+    }
+
+    card := Rectangle {
+        x: root.width - self.width - 10px;
+        y: root.height - self.height - 6px + root.rise;
+        width: min(root.card-width, root.width - 20px);
+        height: content.preferred-height;
+        border-radius: root.radius;
+        background: Tokens.paper;
+        border-width: Tokens.border-control;
+        border-color: Tokens.window-border;
+
+        TouchArea { }
+
+        Rectangle {
+            x: root.radius;
+            y: Tokens.border-control;
+            width: parent.width - 2 * root.radius;
+            height: 1px;
+            background: Tokens.shine;
+        }
+
+        scope := FocusScope {
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape || (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                    root.dismiss();
+                    return accept;
+                }
+                if event.text == Key.Tab || event.text == Key.Backtab {
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.move(1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.move(-1);
+                    return accept;
+                }
+                if event.text == Key.Return {
+                    if root.selected >= 0 && root.selected < root.rows.length {
+                        root.run(root.selected);
+                    }
+                    return accept;
+                }
+                reject
+            }
+
+            forward-focus: field;
+
+            content := VerticalLayout {
+                padding: Tokens.border-control;
+                padding-top: 10px;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-bottom: 6px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Tokens.action;
+                        }
+                    }
+                    Text {
+                        text: root.title;
+                        font-size: Tokens.size-path;
+                        font-weight: 800;
+                        color: Tokens.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                for row[index] in root.rows: VerticalLayout {
+                    if row.separator-before && index > 0: Rectangle {
+                        height: 11px;
+                        Rectangle {
+                            x: 14px;
+                            y: 5px;
+                            width: parent.width - 28px;
+                            height: 1px;
+                            background: Tokens.border;
+                        }
+                    }
+                    Rectangle {
+                        height: 32px;
+                        background: transparent;
+                        Rectangle {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            border-radius: Tokens.radius-card - 2px;
+                            background: index == root.selected ? Tokens.selection : transparent;
+                            if index == root.selected: SelectionRing {
+                                radius: Tokens.radius-card - 2px;
+                            }
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 8px;
+                                Text {
+                                    text: row.label;
+                                    horizontal-stretch: 1;
+                                    font-size: Tokens.size-check;
+                                    font-weight: 600;
+                                    color: index == root.selected ? Tokens.selected-ink : Tokens.ink;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                KeyList {
+                                    keys: row.keys;
+                                }
+                            }
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.selected = index;
+                                }
+                            }
+                            clicked => {
+                                root.selected = index;
+                                root.run(index);
+                            }
+                        }
+                    }
+                }
+                if root.rows.length == 0: Text {
+                    height: 32px;
+                    text: @tr("no matching action");
+                    font-size: Tokens.size-check;
+                    color: Tokens.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 6px;
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.border;
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 8px;
+                    Text {
+                        text: "›";
+                        font-family: Tokens.mono-font;
+                        font-size: Tokens.size-label;
+                        font-weight: 600;
+                        color: Tokens.action;
+                        vertical-alignment: center;
+                    }
+                    field := TextField {
+                        horizontal-stretch: 1;
+                        font-size: Tokens.size-body;
+                        font-weight: 600;
+                        placeholder: @tr("search actions");
+                        text <=> root.filter-text;
+                        edited(text) => {
+                            root.selected = 0;
+                            root.filter-edited(text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
