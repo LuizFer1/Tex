@@ -488,7 +488,6 @@ fn home_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     let starred: Vec<&str> = favorites.iter().map(|f| f.path.as_str()).collect();
     popup.set_expanded(true);
     popup.set_home(true);
-    popup.set_hour(9);
     popup.set_rows(result_model(
         &rows,
         &starred,

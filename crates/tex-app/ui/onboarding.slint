@@ -519,8 +519,8 @@ export component OnboardingWindow inherits Window {
                             }
                             if !root.is-done: Text {
                                 text: root.upgrade
-                                    ? @tr("Nine quick questions to review your choices. What you already use is selected — if it looks good, just press Enter.")
-                                    : @tr("Nine quick questions and we're ready. The default option is already selected — if it looks good, just press Enter.");
+                                    ? @tr("Nine quick questions to review your choices. What you already use is selected. If it looks good, just press Enter.")
+                                    : @tr("Nine quick questions and we're ready. The default option is already selected. If it looks good, just press Enter.");
                                 font-size: Tokens.size-result;
                                 color: Tokens.ink-2;
                                 wrap: word-wrap;

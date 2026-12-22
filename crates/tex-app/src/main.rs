@@ -2565,7 +2565,6 @@ fn show_home(popup: &Popup) {
     });
     popup.set_expanded(!rows.is_empty());
     popup.set_home(!rows.is_empty());
-    popup.set_hour(i32::from(local_time(now_ms()).hour));
     let model = result_model(&rows);
     for (index, suggested) in suggested_flags(&rows).into_iter().enumerate() {
         if let Some(mut row) = model.row_data(index)

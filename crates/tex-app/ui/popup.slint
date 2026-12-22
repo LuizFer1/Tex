@@ -392,10 +392,6 @@ component CommandChip inherits Rectangle {
 }
 
 component HomeBanner inherits Rectangle {
-    in property <int> hour;
-
-    property <string> greeting: root.hour < 12 ? @tr("Good morning") : root.hour < 18 ? @tr("Good afternoon") : @tr("Good evening");
-
     height: 92px;
     border-radius: 12px;
     background: Tokens.highlight;
@@ -423,14 +419,7 @@ component HomeBanner inherits Rectangle {
         alignment: center;
         spacing: 3px;
         Text {
-            text: root.greeting;
-            font-size: 12px;
-            font-weight: 800;
-            color: Tokens.banner-kicker;
-            overflow: elide;
-        }
-        Text {
-            text: @tr("Files, apps, accounts and windows in one place.");
+            text: @tr("Type a name, a sum or a command");
             font-size: 16px;
             font-weight: 800;
             color: Tokens.banner-ink;
@@ -765,7 +754,6 @@ export component Popup inherits Window {
     in property <int> mask-action;
     // The favorites and suggestions of the empty popup are on the list.
     in property <bool> home;
-    in property <int> hour;
     // The title of the window the commands act on, for the header of their group.
     in property <string> window-title;
     // The index of the system command waiting for a second Enter, -1 when none.
@@ -1121,7 +1109,6 @@ export component Popup inherits Window {
                     x: 14px;
                     y: 2px;
                     width: parent.width - 28px;
-                    hour: root.hour;
                 }
 
                 if root.rows.length > 0 || root.mask-rows.length > 0: Rectangle {
