@@ -1,0 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+const { instance } = await WebAssembly.instantiate(readFileSync(process.argv[2]), { env: { random_u32: () => randomInt(2 ** 32) } });
+const x = instance.exports, enc = new TextEncoder(), dec = new TextDecoder();
+const put = s => { const b = enc.encode(s), p = x.alloc(b.length); new Uint8Array(x.memory.buffer, p, b.length).set(b); return [p, b.length]; };
+const get = p => { const n = new DataView(x.memory.buffer).getUint32(p, true); return JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, p + 4, n))); };
+const now = Date.parse('2026-12-21T23:15:00-03:00');
+const ask = (q, en = false, i = 0) => get(x.ask(...put(q), ...put('America/Sao_Paulo'), now, en, i));
+x.set_names(...put('relatorio-vendas-2026.xlsx\nRelatório Anual 2025.pdf\nFirefox'));
+x.set_clips(...put('482.193.570-09\u001fOlá, Marina!'));
+for (const q of ['15% de 320', '52% de 900', '10 ft em m', '145 min em tempo', 'dias até 31 mar', 'dias uteis até 31 mar', 'hoje + 30 dias', 'hora em tóquio', '3pm tokyo em sao paulo', '17:30 - 9:00', '1 GB em MB', 'sqrt(144)', '5 ft 3 in em cm', 'gerar cpf', 'gerar cnpj 3', 'gerar senha', 'gerar ', 'limpar 12.345.678/0001-95', 'limpar ', 'formatar cnpj 12345678000195', 'formatar ', 'formatar 01310100', 'relat', 'metade esquerda', 'met esq', 'desligar', 'janela', 'notas', '100']) console.log(q.padEnd(30), JSON.stringify(ask(q)).slice(0, 330));
+console.log(JSON.stringify(ask('15% of 320', true)), JSON.stringify(ask('days until mar 31', true)));
+console.log(JSON.stringify(get(x.commands())).slice(0, 300), get(x.place(0, 1440, 900, 1000, 700)), get(x.place(14, 1440, 900, 1000, 700)));

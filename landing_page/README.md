@@ -1,29 +1,55 @@
-# Landing page do Tex
+# Landing do Tex 1.0
 
-Página estática, em português (Brasil), pronta para publicar. Abre `index.html` no navegador. Não tem build, formulário, analytics, cookie nem chat. O navegador só guarda o tema (`localStorage`, chave `tex-theme`) e o idioma (`tex-lang`, `pt` ou `en`). Sem tema salvo, a página segue o tema do sistema. O botão do cabeçalho mostra `PT` ou `EN` conforme o idioma atual; um clique alterna. O aviso de copyright do rodapé fica igual nas duas línguas.
+Abra `index.html` com dois cliques. Não tem build nem dependência: é HTML, CSS e JavaScript.
 
 ## Publicar na Vercel
 
-No projeto importado deste repositório, defina o diretório raiz como `landing_page`. Framework: Other. Comando de build vazio. A Vercel serve o `index.html` desta pasta e ignora o programa em Rust.
+No projeto importado deste repositório, o diretório raiz é `landing_page`, o framework é Other e o comando de build fica vazio. O `.vercelignore` deixa de fora `engine/`, `mascote/` e `tools/`, que são as fontes do motor, do desenho e dos testes.
 
-## Arquivos
+Troque no `index.html`:
 
-| Arquivo | O que é |
-|---|---|
-| `index.html` | A página. HTML, CSS e o troca-tema. |
-| `assets/` | Ícone e os três mascotes. Fundo amarelo opaco, parte da marca. |
-| `fonts/` | Geist, Geist Mono, Nunito e IBM Plex Mono em `.woff2`, com as licenças SIL OFL. |
+- `1.0.0` e `12 MB` a cada versão;
+- o endereço em `og:url` e `og:image`, se o domínio mudar;
+- `37 MB`, `0%` e `138 MB` se medir de novo em outra máquina.
 
-Geist e Geist Mono são a página. Nunito e IBM Plex Mono só aparecem dentro das janelas desenhadas do app.
+O navegador guarda só o tema (`tex-theme`) e o idioma (`tex-lang`). O aviso de copyright do rodapé fica igual nas duas línguas.
 
-## Links
+## O que é real e o que é amostra
 
-| Rótulo | Destino |
-|---|---|
-| Baixar para Windows | https://github.com/LuizFer1/Tex/releases |
-| Contribua no GitHub, GitHub | https://github.com/LuizFer1/Tex |
-| Pague-me um café, Ko-fi | https://ko-fi.com/fernandodantasdev |
-| Versões | https://github.com/LuizFer1/Tex/releases |
-| PolyForm Noncommercial 1.0.0 | https://polyformproject.org/licenses/noncommercial/1.0.0 |
+| Na página | De onde vem |
+| --- | --- |
+| Contas, datas, fusos, máscaras, geradores, nomes dos comandos, posição das janelas, ordem dos arquivos | O código Rust do Tex, compilado para WebAssembly (`js/engine.wasm.js`) |
+| Lista de arquivos, apps e cópias antigas | Amostra inventada, em `js/tex.js` |
+| Bloquear, desligar, encaixar janela, tema escuro | Só mexem na página |
+| O que o visitante copia | Fica na memória da aba e some ao recarregar |
 
-O aviso do rodapé fica literal: `Required Notice: Copyright (c) 2026 Luiz Fernando (https://github.com/LuizFer1/Tex)`.
+Se o WebAssembly não carregar, a busca na amostra continua. Sem JavaScript, aparece o retrato gravado entre `<!--js-->` e `<!--/js-->` no `index.html`.
+
+## Refazer o motor
+
+Precisa do alvo `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`). O `engine/` usa as crates deste repositório e compila os arquivos de comando do `tex-app`; se eles mudarem, refaça.
+
+```sh
+cd engine
+cargo build --release --target wasm32-unknown-unknown
+node test.mjs target/wasm32-unknown-unknown/release/tex_web.wasm
+node pack.mjs target/wasm32-unknown-unknown/release/tex_web.wasm ../js/engine.wasm.js
+```
+
+## Mascote
+
+`mascote/tex.mjs` desenha o Tex em vetor, com a geometria da arte original e um filtro de luz único para o volume. `node mascote/render.mjs` regrava `assets/mascote/*.svg` e `js/mascot.js`.
+
+`node tools/png.mjs` gera em `mascote/png/` as mesmas poses em PNG, com os nomes e tamanhos de `crates/tex-app/ui/assets/`.
+
+## Ferramentas
+
+Precisam do Chrome e do `playwright-core`; se o Node não o achar, aponte `PLAYWRIGHT_DIR` para a pasta `node_modules/` que o contém.
+
+- `node tools/testar.mjs`: confere os comandos, o histórico, o teclado e as frases em português e inglês. Imprime `ok` ou `FAIL` por linha.
+- `node tools/retrato.mjs`: regrava o retrato sem JavaScript no `index.html` e a imagem `assets/og.png`. Rode depois de mudar textos ou o `js/tex.js`.
+- `node tools/png.mjs`: regrava `mascote/png/`.
+
+## Licenças
+
+Nunito e IBM Plex Mono: SIL OFL, em `fonts/`. Ícones Phosphor: MIT, em `assets/LICENSE-phosphor.txt`. O código do Tex segue a licença do repositório.

@@ -1,670 +1,375 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tex — Seu computador, ao alcance</title>
-<meta name="description" content="Ache qualquer arquivo em segundos e nunca mais perca o que você copiou. Assistente de mesa para Windows.">
-<meta name="theme-color" content="#0F0D0A">
-<link rel="icon" type="image/png" href="assets/app-icon.png">
-<link rel="stylesheet" href="fonts/fonts.css">
-<style>
-html{background:#0F0D0A;color-scheme:dark}
-html.light{background:#FFFAEC;color-scheme:light}
-body{margin:0}
-.tex{--bg:#0F0D0A;--card:#17140F;--card2:#201C15;--line:#2A251C;--line-hi:#3D3527;--ink:#F3EAD3;--ink2:#C9BC9A;--muted:#A8987A;--acc:#5FCF6E;--btn:#17602A;--btn-ink:#FFFFFF;--field:#0F0D0A;--sel:#2E9E3F;font-family:'Geist','Helvetica Neue',system-ui,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;-webkit-font-smoothing:antialiased}
-.tex.light{--bg:#FFFAEC;--card:#FFFDF5;--card2:#FBF1CF;--line:#EAD9A8;--line-hi:#D9C58D;--ink:#2A2117;--ink2:#5A4A2E;--muted:#7A6A48;--acc:#1F7D30;--btn:#17602A;--btn-ink:#FFFFFF;--field:#FFFAEC}
-.tex .app{--a-paper:#1F1A14;--a-paper2:#2A241A;--a-ink:#F3EAD3;--a-ink2:#D0C3A0;--a-muted:#B3A37C;--a-muted2:#8A7A55;--a-border:#4A3F2A;--a-border2:#352D1F;--a-shadow:rgba(0,0,0,.6);font-family:'Nunito',system-ui,sans-serif;color:var(--a-ink)}
-.tex.light .app{--a-paper:#FFFAEC;--a-paper2:#FBF1CF;--a-ink:#2A2117;--a-ink2:#5A4A2E;--a-muted:#7A6A48;--a-muted2:#A89670;--a-border:#EAD9A8;--a-border2:#F0E4BD;--a-shadow:rgba(42,33,23,.28)}
-.tex .app .pm{font-family:'IBM Plex Mono',ui-monospace,monospace}
-.tex a{color:var(--ink)}
-.tex a:hover{color:var(--acc)}
-.tex a:focus-visible,.tex button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
-.tex .mono{font-family:'Geist Mono',ui-monospace,Menlo,Consolas,monospace}
-.tex .lbl{font-family:'Geist Mono',ui-monospace,monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.tex .card{background:var(--card);border:1px solid var(--line);border-radius:28px}
-.tex .pill{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 22px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap}
-.tex .pill-main{background:var(--btn);color:var(--btn-ink)}
-.tex .pill-main:hover{color:var(--btn-ink);filter:brightness(1.08)}
-.tex .pill-line{border:1px solid var(--line-hi);color:var(--ink)}
-.tex .bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
-.tex .s12{grid-column:span 12}.tex .s6{grid-column:span 6}.tex .s4{grid-column:span 4}.tex .s5{grid-column:span 5}.tex .s7{grid-column:span 7}.tex .s8{grid-column:span 8}
-.tex .r2{grid-row:span 2}
-@media (min-width:1600px){.tex .bento{gap:20px}.tex .card,.tex .bento>div,.tex .bento>article{border-radius:32px}}
-@media (max-width:920px){.tex .bento>*{grid-column:span 12 !important;grid-row:auto !important}.tex .hide-sm{display:none !important}}
-
-@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
-@keyframes rise{from{opacity:0;transform:translateY(32px) scale(.975);filter:blur(8px)}to{opacity:1;transform:none;filter:blur(0)}}
-@keyframes draw{from{background-size:0% .12em}to{background-size:100% .12em}}
-@keyframes orbit{to{--a:360deg}}
-@keyframes beat{0%{box-shadow:0 0 0 0 var(--acc)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
-@keyframes caret{50%{opacity:0}}
-.tex .bento>*{position:relative;transition:translate .6s cubic-bezier(.2,.8,.2,1),border-color .4s}
-.tex .bento>*::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;background:conic-gradient(from var(--a),transparent 0 62%,var(--acc) 80%,transparent 96%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);opacity:0;transition:opacity .5s;animation:orbit 3.6s linear infinite}
-.tex .bento>*:hover{translate:0 -4px}
-.tex .bento>*:hover::before{opacity:1}
-.tex #topo>*{animation:rise 1s cubic-bezier(.2,.8,.2,1) both}
-.tex #topo>*:nth-child(2){animation-delay:.12s}
-.tex #topo>*:nth-child(3){animation-delay:.24s}
-@supports (animation-timeline: view()){
-.tex .bento:not(#topo)>*{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 45%}
-.tex .bento:not(#topo)>*:nth-child(2){animation-range:entry 8% entry 55%}
-.tex .bento:not(#topo)>*:nth-child(3){animation-range:entry 16% entry 65%}
-}
-.tex .hl{background-image:linear-gradient(#F9C623,#F9C623);background-repeat:no-repeat;background-position:0 92%;background-size:0% .12em;animation:draw .9s cubic-bezier(.7,0,.2,1) 1s forwards}
-.tex .fade{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 9%,#000 91%,transparent 100%),linear-gradient(to bottom,transparent 0,#000 6%,#000 94%,transparent 100%);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent 0,#000 9%,#000 91%,transparent 100%),linear-gradient(to bottom,transparent 0,#000 6%,#000 94%,transparent 100%);mask-composite:intersect}
-.tex .shine{color:#FFFFFF}
-.tex .beam{position:relative;overflow:hidden;isolation:isolate}
-.tex .beam::after{content:"";position:absolute;top:-10%;bottom:-10%;left:0;width:40%;background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.12) 30%,rgba(255,255,255,.65) 50%,rgba(255,255,255,.12) 70%,rgba(255,255,255,0) 100%);transform:translateX(280%) skewX(-20deg);pointer-events:none}
-.tex .beam:hover::after{animation:beam 1.4s cubic-bezier(.4,0,.2,1) infinite}
-.tex .beam-y::after{background:linear-gradient(100deg,rgba(249,198,35,0) 0%,rgba(249,198,35,.15) 30%,rgba(249,198,35,.6) 50%,rgba(249,198,35,.15) 70%,rgba(249,198,35,0) 100%)}
-.tex .beam-l::after{background:linear-gradient(100deg,rgba(255,246,201,0) 0%,rgba(255,246,201,.2) 30%,rgba(255,250,225,.9) 50%,rgba(255,246,201,.2) 70%,rgba(255,246,201,0) 100%)}
-@keyframes beam{0%{transform:translateX(280%) skewX(-20deg)}60%,100%{transform:translateX(-180%) skewX(-20deg)}}
-.tex .pulse{animation:beat 2.4s ease-out infinite}
-.tex .caret{display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-.15em;background:#2E9E3F;animation:caret 1.1s steps(1) infinite}
-.tex .theme{appearance:none;display:inline-flex;align-items:center;min-height:44px;padding:0 6px;box-sizing:border-box;border:1px solid var(--line-hi);background:var(--card2);border-radius:999px;color:var(--muted);cursor:pointer;font:500 13px 'Geist',sans-serif;transition:color .2s,border-color .2s,transform .15s}
-.tex .theme:hover,.tex .lang:hover{color:var(--ink);border-color:var(--muted)}
-.tex .theme:active,.tex .lang:active{transform:scale(.96)}
-.tex .track{position:relative;display:block;width:52px;height:30px;box-sizing:border-box;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
-.tex .knob{position:absolute;top:3px;left:3px;display:grid;place-items:center;width:22px;height:22px;border-radius:999px;background:var(--acc);color:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .45s cubic-bezier(.34,1.56,.64,1)}
-.tex.light .knob{transform:translateX(22px)}
-.tex .knob svg{grid-area:1/1;transition:opacity .25s,transform .45s cubic-bezier(.34,1.56,.64,1)}
-.tex .knob .sun{opacity:0;transform:rotate(-90deg) scale(.4)}
-.tex.light .knob .sun{opacity:1;transform:none}
-.tex.light .knob .moon{opacity:0;transform:rotate(90deg) scale(.4)}
-.tex .lang{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 12px;box-sizing:border-box;border:1px solid var(--line-hi);background:var(--card2);border-radius:999px;color:var(--muted);cursor:pointer;font:500 13px 'Geist Mono',ui-monospace,monospace;letter-spacing:.06em;transition:color .2s,border-color .2s,transform .15s}
-.tex.settled .hl{animation:none;background-size:100% .12em}
-@property --r{syntax:'<length>';inherits:false;initial-value:0px}
-html.soft::view-transition-new(root){-webkit-mask-image:radial-gradient(circle at var(--vx) var(--vy),#000 calc(var(--r) - 160px),transparent var(--r));mask-image:radial-gradient(circle at var(--vx) var(--vy),#000 calc(var(--r) - 160px),transparent var(--r))}
-::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
-.tex.theming,.tex.theming *,.tex.theming *::before{transition:background-color .35s ease,color .35s ease,border-color .35s ease,fill .35s ease,box-shadow .35s ease !important}
-@media (prefers-reduced-motion:reduce){.tex *,.tex *::before{animation:none !important;transition:none !important}.tex .hl{background-size:100% .12em}}
-</style>
+<title>Tex: seu computador, ao alcance</title>
+<meta name="description" content="Aperte Alt+Espaço e digite: o Tex acha arquivos e apps, faz contas e arruma as janelas do Windows. Alt+V traz de volta o que você copiou. Dá para testar na própria página.">
+<meta name="theme-color" content="#FDD52F">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tex: seu computador, ao alcance">
+<meta property="og:description" content="Aperte Alt+Espaço e digite: o Tex acha arquivos e apps, faz contas e arruma as janelas do Windows. Alt+V traz de volta o que você copiou.">
+<meta property="og:url" content="https://tex-laucher.vercel.app/">
+<meta property="og:image" content="https://tex-laucher.vercel.app/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="assets/mascote/tex-icone.svg">
+<link rel="stylesheet" href="css/site.css">
+<script>
+(function () {
+  var t = null, r = document.documentElement;
+  try { t = localStorage.getItem('tex-theme'); } catch (e) {}
+  t = t || r.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  r.classList.toggle('dark', t === 'dark');
+})();
+</script>
+<noscript><style>.tool,.try{display:none!important}</style></noscript>
 </head>
 <body>
 
-<div class="tex dark" id="tex">
-<script>
-(function () {
-  var t = null;
-  try { t = localStorage.getItem('tex-theme'); } catch (e) {}
-  var light = t ? t === 'light' : window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches;
-  var el = document.getElementById('tex');
-  el.classList.toggle('light', light);
-  el.classList.toggle('dark', !light);
-  document.documentElement.classList.toggle('light', light);
-})();
-</script>
-
-<!-- Topo -->
-<header style="max-width: 1600px; margin: 0 auto; padding: 20px clamp(16px, 3.5vw, 64px); display: flex; align-items: center; flex-wrap: wrap; gap: 12px; box-sizing: border-box">
-<a href="#topo" style="display: flex; align-items: center; gap: 10px; text-decoration: none">
-<img src="assets/app-icon.png" alt="" style="width: 32px; height: 32px; border-radius: 9px; object-fit: cover">
-<span style="font-weight: 800; font-size: 20px; letter-spacing: -0.02em">Tex</span>
-</a>
-<div style="flex: 1"></div>
-<button type="button" id="lang-toggle" class="lang" aria-label="Português" data-i18n-aria="lang-aria">PT</button>
-<button type="button" id="theme-toggle" class="theme" aria-pressed="false" aria-label="Tema claro" data-i18n-aria="theme-aria">
-<span class="track" aria-hidden="true"><span class="knob"><svg class="moon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg><svg class="sun" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span></span>
-</button>
-<a class="pill pill-main beam" href="https://github.com/LuizFer1/Tex/releases" style="min-height: 44px; padding: 0 18px; font-size: 14px"><span class="shine" data-i18n="download">Baixar para Windows</span></a>
-</header>
-
-<main style="max-width: 1600px; margin: 0 auto; padding: 24px clamp(16px, 3.5vw, 64px) 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
-
-<!-- Hero -->
-<section id="topo" class="bento" aria-label="Apresentação" data-i18n-aria="hero-aria">
-<div class="card s8 r2" style="padding: clamp(28px, 4vw, 56px); display: flex; flex-direction: column; justify-content: space-between; gap: clamp(24px, 4vh, 48px); min-height: min(520px, 60vh)">
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
-<span style="display: inline-flex; align-items: center; gap: 10px; margin-right: 10px"><span aria-hidden="true" class="pulse" style="width: 8px; height: 8px; border-radius: 50%; background: var(--acc)"></span><span class="lbl" style="color: var(--ink)" data-i18n="win">Para Windows</span></span>
-<span style="display: inline-flex; align-items: center; gap: 10px; margin-right: 10px"><span aria-hidden="true" class="pulse" style="--acc: #4A7BF7; width: 8px; height: 8px; border-radius: 50%; background: #4A7BF7"></span><span class="lbl" data-i18n="linux">Linux em desenvolvimento</span></span>
-<span style="display: inline-flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; background: var(--line-hi)"></span><span class="lbl" data-i18n="mac">macOS no futuro</span></span>
-</div>
-<div style="display: flex; flex-direction: column; gap: 28px">
-<h1 data-i18n-html="hero-title" style="margin: 0; font-weight: 800; font-size: clamp(44px, min(5.8vw, 10vh), 108px); line-height: 0.96; letter-spacing: -0.04em; text-wrap: balance">Seu computador, <span class="hl">ao alcance.</span></h1>
-<p data-i18n="hero-lead" style="margin: 0; font-size: 19px; line-height: 1.55; max-width: 500px; color: var(--ink2); text-wrap: pretty">Ache qualquer arquivo em segundos e nunca mais perca o que você copiou.</p>
-</div>
-<div style="display: flex; flex-wrap: wrap; gap: 12px">
-<a class="pill pill-main beam" href="https://github.com/LuizFer1/Tex/releases"><span class="shine" data-i18n="download">Baixar para Windows</span>
-<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"></path></svg></a>
-<a class="pill pill-line beam beam-y" href="https://github.com/LuizFer1/Tex" target="_blank" rel="noopener noreferrer"><span data-i18n="github">Contribua no GitHub</span></a>
-<a class="pill pill-line beam beam-y" href="https://ko-fi.com/fernandodantasdev" target="_blank" rel="noopener noreferrer">
-<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"></path><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"></path><path d="M8 3v3M12 3v3"></path></svg>
-<span data-i18n="coffee">Pague-me um café</span></a>
-</div>
+<div id="desk" aria-hidden="true">
+  <div class="free"><img src="assets/mascote/tex-ola.svg" alt=""><span data-en="This page is a window now">Esta página virou uma janela</span></div>
+  <div class="bar"><button type="button" id="restore" data-en="Restore page">Restaurar página</button><img src="assets/mascote/tex-icone.svg" alt=""><time id="clock"></time></div>
 </div>
 
-<div class="s4" style="background: #FDD52F; border-radius: 28px; overflow: hidden; min-height: 300px">
-<img class="shot fade" src="assets/mascot-welcome.png" alt="Tex, a criança de capuz de dinossauro verde, sorrindo" data-i18n-alt="alt-welcome" style="position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%">
+<div id="page">
+<a class="skip" href="#conteudo" data-en="Skip to content">Pular para o conteúdo</a>
+
+<div class="hero" id="topo">
+  <header class="wrap">
+    <a class="brand" href="#topo"><img src="assets/mascote/tex-icone.svg" alt="" width="36" height="36">Tex</a>
+    <nav aria-label="Seções" data-en-label="Sections">
+      <a href="#frases" data-en="Commands">Comandos</a>
+      <a href="#historico" data-en="Clipboard">Histórico</a>
+      <a href="#privacidade" data-en="Privacy">Privacidade</a>
+      <a href="#instalar" data-en="Install">Instalar</a>
+    </nav>
+    <div class="tools">
+      <button type="button" class="tool" id="lang" aria-label="Switch to English">EN</button>
+      <button type="button" class="tool" id="theme" aria-label="Alternar tema escuro" data-en-label="Toggle dark mode"><svg class="i" viewBox="0 0 256 256" data-i="moon-fill"></svg></button>
+      <a class="btn small" href="https://github.com/LuizFer1/Tex/releases/latest" data-en="Download">Baixar</a>
+    </div>
+  </header>
+
+  <main id="conteudo" class="wrap hero-grid">
+    <div class="say">
+      <h1 data-en="Your desktop, within reach">Seu computador, ao alcance</h1>
+      <p class="lead" data-en="Press Alt+Space and type. Tex finds files and apps, does sums and arranges your windows. Alt+V brings back what you copied.">Aperte Alt+Espaço e digite. O Tex acha arquivos e apps, faz contas e arruma as janelas. Alt+V traz de volta o que você copiou.</p>
+      <div class="go">
+        <a class="btn" href="https://github.com/LuizFer1/Tex/releases/latest" data-en="Download for Windows">Baixar para Windows</a>
+        <a class="quiet" href="https://github.com/LuizFer1/Tex" data-en="See the code on GitHub">Ver o código no GitHub</a>
+      </div>
+      <p class="fine" data-en="Tex 1.0.0, a 12 MB installer. Free for noncommercial use.">Tex 1.0.0, instalador de 12 MB. Grátis para uso não comercial.</p>
+      <div class="try" id="try"><!--js--><span>O Tex desta página funciona. Experimente:</span><button type="button" data-q="15% de 320">15% de 320</button><button type="button" data-q="gerar senha">gerar senha</button><button type="button" data-q="metade esquerda">metade esquerda</button><!--/js--></div>
+    </div>
+    <div class="stage" id="stage">
+      <div class="peek" id="peek" aria-hidden="true"><!--js--><svg class="" viewBox="-300 -300 600 512"><defs>
+<filter id="mbig" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-62" dy="-71.3" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="58" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.62"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="49.6" dy="62" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="46.400000000000006" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mmid" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-30" dy="-34.5" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="26" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="24" dy="30" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="20.8" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mlow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-20" dy="-23" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="17" result="a"></feGaussianBlur><feFlood flood-color="#08451C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="16" dy="20" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="13.600000000000001" result="b"></feGaussianBlur><feFlood flood-color="#5CCB5B" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="mcream" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-13" dy="-14.95" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="11" result="a"></feGaussianBlur><feFlood flood-color="#D9AE55" flood-opacity="0.75"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="10.4" dy="13" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="8.8" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.9"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mbelly" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-46" dy="-52.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="46" result="a"></feGaussianBlur><feFlood flood-color="#DDB55C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="36.800000000000004" dy="46" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="36.800000000000004" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.7"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mface" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-44" dy="-50.599999999999994" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="44" result="a"></feGaussianBlur><feFlood flood-color="#E2814E" flood-opacity="0.55"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="35.2" dy="44" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="35.2" result="b"></feGaussianBlur><feFlood flood-color="#FFF0DC" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mwhite" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-22" dy="-25.299999999999997" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="20" result="a"></feGaussianBlur><feFlood flood-color="#9DB6A6" flood-opacity="0.7"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="17.6" dy="22" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="16" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mhair" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-26" dy="-29.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="24" result="a"></feGaussianBlur><feFlood flood-color="#210D06" flood-opacity="0.5"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="20.8" dy="26" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="19.200000000000003" result="b"></feGaussianBlur><feFlood flood-color="#9A6245" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="mthing" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-12" dy="-13.799999999999999" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="9" result="a"></feGaussianBlur><feFlood flood-color="#1A1030" flood-opacity="0.32"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="9.600000000000001" dy="12" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="7.2" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="mb10" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter><filter id="mb26" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"></feGaussianBlur></filter><filter id="mb46" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="46"></feGaussianBlur></filter>
+<radialGradient id="mg" gradientUnits="userSpaceOnUse" cx="-190" cy="700" r="1500"><stop offset="0" stop-color="#4FCB47" stop-opacity="1"></stop><stop offset="0.45" stop-color="#3DBD3A" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient><radialGradient id="mgb" gradientUnits="userSpaceOnUse" cx="-150" cy="2150" r="900"><stop offset="0" stop-color="#45C540" stop-opacity="1"></stop><stop offset="0.6" stop-color="#3AB938" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="marm" gradientUnits="userSpaceOnUse" cx="560" cy="1700" r="900"><stop offset="0" stop-color="#43C33E" stop-opacity="1"></stop><stop offset="1" stop-color="#36B337" stop-opacity="1"></stop></radialGradient><linearGradient id="ms" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#2FA23F"></stop><stop offset="1" stop-color="#17742A"></stop></linearGradient><radialGradient id="mp" gradientUnits="userSpaceOnUse" cx="0" cy="96" r="190"><stop offset="0" stop-color="#2F8A58" stop-opacity="1"></stop><stop offset="0.42" stop-color="#165237" stop-opacity="1"></stop><stop offset="0.8" stop-color="#0A2A18" stop-opacity="1"></stop><stop offset="1" stop-color="#07210F" stop-opacity="1"></stop></radialGradient><radialGradient id="mk" gradientUnits="userSpaceOnUse" cx="0" cy="60" r="110"><stop offset="0" stop-color="#7A4427" stop-opacity="1"></stop><stop offset="0.5" stop-color="#43200F" stop-opacity="1"></stop><stop offset="1" stop-color="#2A1008" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="mc" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"><stop offset="0" stop-color="#FF8E74" stop-opacity="0.85"></stop><stop offset="0.55" stop-color="#FF8E74" stop-opacity="0.6"></stop><stop offset="1" stop-color="#FF8E74" stop-opacity="0"></stop></radialGradient>
+<clipPath id="mhood"><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="mhole"><ellipse cx="0" cy="1281" rx="578" ry="486"></ellipse></clipPath><clipPath id="mbody"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path></clipPath><clipPath id="mall"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="mtum"><path d="M-250 1780 C-360 1920 -440 2110 -437 2310 C-433 2560 -230 2716 0 2716 C230 2716 433 2560 437 2310 C440 2110 360 1920 250 1780Z"></path></clipPath><clipPath id="meye"><ellipse rx="208" ry="192"></ellipse></clipPath><clipPath id="mkid"><ellipse rx="84" ry="88"></ellipse></clipPath>
+</defs><g transform="translate(0 -296) scale(0.25)"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z" fill="url(#mgb)" filter="url(#mbig)"></path><g clip-path="url(#mbody)"><path d="M-700 1640 C-450 1885 -200 1905 0 1905 C200 1905 450 1885 700 1640Z" fill="#0A5A22" opacity=".6" filter="url(#mb26)"></path></g>
+<path d="M-250 1780 C-360 1920 -440 2110 -437 2310 C-433 2560 -230 2716 0 2716 C230 2716 433 2560 437 2310 C440 2110 360 1920 250 1780Z" fill="#FFF3CC" filter="url(#mbelly)"></path><g fill="none" stroke="#F1DC98" stroke-width="44" stroke-linecap="round"><path d="M-262 2010 Q0 2078 262 2010"></path><path d="M-322 2218 Q0 2314 322 2218"></path><path d="M-308 2448 Q0 2546 308 2448"></path></g><g clip-path="url(#mtum)"><path d="M-700 1640 C-450 1885 -200 1905 0 1905 C200 1905 450 1885 700 1640Z" fill="#A8741E" opacity=".5" filter="url(#mb26)"></path></g><g class="head" transform="rotate(0 0 1700)">
+<g fill="url(#ms)" filter="url(#mmid)"><path d="M-196 330 C-150 190 -90 62 -46 8 Q-14 -24 18 8 C66 64 116 176 160 330Z"></path><path d="M-560 560 C-612 440 -640 300 -636 232 Q-630 186 -584 198 C-500 218 -400 280 -310 350Z"></path><path d="M560 560 C600 440 604 300 592 218 Q586 172 542 184 C470 206 380 260 280 340Z"></path></g>
+<path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z" fill="url(#mg)" filter="url(#mbig)"></path>
+<g clip-path="url(#mhood)"><path d="M-330 330 Q0 236 330 330 Q0 292 -330 330Z" transform="translate(-40 40)" fill="#D8FFC8" opacity=".55" filter="url(#mb26)"></path></g>
+<g fill="#0F4A20"><ellipse cx="-94" cy="417" rx="31" ry="38" transform="rotate(38 -94 417)"></ellipse><ellipse cx="94" cy="417" rx="31" ry="38" transform="rotate(-38 94 417)"></ellipse></g>
+<ellipse cx="0" cy="1287" rx="612" ry="520" fill="#1D8A31" opacity=".5" filter="url(#mb26)"></ellipse><ellipse cx="0" cy="1284" rx="604" ry="512" fill="#45C440" filter="url(#mlow)"></ellipse>
+<ellipse cx="0" cy="1281" rx="578" ry="486" fill="#0C3B19"></ellipse>
+<g transform="translate(-401 640)"><ellipse rx="214" ry="198" transform="translate(10 26) rotate(-40)" fill="#0B5A22" opacity=".5" filter="url(#mb26)"></ellipse><g transform="rotate(-40)"><ellipse rx="208" ry="192" fill="#fff" filter="url(#mwhite)"></ellipse></g></g><g transform="translate(401 640)"><ellipse rx="214" ry="198" transform="translate(10 26) rotate(40)" fill="#0B5A22" opacity=".5" filter="url(#mb26)"></ellipse><g transform="rotate(40)"><ellipse rx="208" ry="192" fill="#fff" filter="url(#mwhite)"></ellipse></g></g>
+<g clip-path="url(#mhole)"><g transform="translate(-10 1300) rotate(-4)">
+<g filter="url(#mcream)" fill="#FFC092"><ellipse cx="-468" cy="122" rx="72" ry="104"></ellipse><ellipse cx="466" cy="118" rx="72" ry="104"></ellipse></g><g fill="none" stroke="#E58C57" stroke-width="16" stroke-linecap="round"><path d="M-486 74 C-520 104 -512 160 -478 176"></path><path d="M484 70 C518 100 510 156 476 172"></path></g>
+<path d="M-440 -60 C-440 60 -430 130 -420 205 C-405 330 -220 414 0 414 C220 414 405 330 420 205 C430 130 440 60 440 -60 V-420 H-440Z" fill="#FFD0A6" filter="url(#mface)"></path>
+<path d="M-437 -54 C-400 -132 -300 -192 -166 -258 C-176 -228 -198 -196 -222 -170 C-110 -172 40 -204 120 -292 C104 -238 78 -200 44 -168 C152 -176 250 -246 276 -322 C290 -232 340 -140 437 -64 V-420 H-437Z" transform="translate(6 24)" fill="#E98A55" opacity=".6" filter="url(#mb10)"></path>
+
+<path d="M-420 116 C-428 62 -432 0 -430 -54 C-400 -132 -300 -192 -166 -258 C-176 -228 -198 -196 -222 -170 C-110 -172 40 -204 120 -292 C104 -238 78 -200 44 -168 C152 -176 250 -246 276 -322 C290 -232 340 -140 437 -64 C428 0 426 62 420 116 C462 88 500 52 510 22 C552 -60 566 -160 566 -300 V-720 H-590 V-200 C-582 -120 -566 -80 -546 -45 C-538 -8 -526 10 -515 18 C-482 72 -452 98 -420 116Z" fill="#54301F" filter="url(#mhair)"></path>
+<g fill="none" stroke="#8A563C" stroke-width="13" stroke-linecap="round" opacity=".55"><path d="M-330 -210 C-250 -262 -150 -300 -60 -330"></path><path d="M-60 -222 C10 -250 70 -290 110 -340"></path><path d="M150 -226 C200 -256 236 -296 256 -344"></path><path d="M340 -200 C370 -160 400 -130 440 -100"></path></g></g><ellipse cx="0" cy="1330" rx="640" ry="570" fill="none" stroke="#06230E" stroke-width="110" opacity=".5" filter="url(#mb26)"></ellipse></g>
+<g fill="#fff" stroke="#fff" stroke-width="16" stroke-linejoin="round" filter="url(#mwhite)"><path d="M-74 802 Q4 792 82 802 L18 902 Q4 920 -10 902Z"></path><path d="M-342 905 Q-276 858 -206 838 L-222 958 Q-228 976 -246 966Z"></path><path d="M342 905 Q276 858 206 838 L222 958 Q228 976 246 966Z"></path><path d="M-545 1094 Q-508 1028 -448 984 L-424 1096 Q-424 1116 -444 1114Z"></path><path d="M545 1094 Q508 1028 448 984 L424 1096 Q424 1116 444 1114Z"></path><path d="M-262 1728 Q-198 1758 -134 1768 L-164 1662 Q-176 1642 -192 1660Z"></path><path d="M262 1728 Q198 1758 134 1768 L164 1662 Q176 1642 192 1660Z"></path></g></g></g></svg><svg class="live" viewBox="-300 -300 600 512"><defs>
+<filter id="lbig" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-62" dy="-71.3" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="58" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.62"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="49.6" dy="62" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="46.400000000000006" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lmid" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-30" dy="-34.5" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="26" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="24" dy="30" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="20.8" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="llow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-20" dy="-23" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="17" result="a"></feGaussianBlur><feFlood flood-color="#08451C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="16" dy="20" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="13.600000000000001" result="b"></feGaussianBlur><feFlood flood-color="#5CCB5B" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="lcream" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-13" dy="-14.95" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="11" result="a"></feGaussianBlur><feFlood flood-color="#D9AE55" flood-opacity="0.75"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="10.4" dy="13" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="8.8" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.9"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lbelly" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-46" dy="-52.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="46" result="a"></feGaussianBlur><feFlood flood-color="#DDB55C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="36.800000000000004" dy="46" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="36.800000000000004" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.7"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lface" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-44" dy="-50.599999999999994" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="44" result="a"></feGaussianBlur><feFlood flood-color="#E2814E" flood-opacity="0.55"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="35.2" dy="44" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="35.2" result="b"></feGaussianBlur><feFlood flood-color="#FFF0DC" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lwhite" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-22" dy="-25.299999999999997" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="20" result="a"></feGaussianBlur><feFlood flood-color="#9DB6A6" flood-opacity="0.7"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="17.6" dy="22" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="16" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lhair" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-26" dy="-29.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="24" result="a"></feGaussianBlur><feFlood flood-color="#210D06" flood-opacity="0.5"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="20.8" dy="26" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="19.200000000000003" result="b"></feGaussianBlur><feFlood flood-color="#9A6245" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="lthing" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-12" dy="-13.799999999999999" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="9" result="a"></feGaussianBlur><feFlood flood-color="#1A1030" flood-opacity="0.32"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="9.600000000000001" dy="12" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="7.2" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="lb10" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter><filter id="lb26" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"></feGaussianBlur></filter><filter id="lb46" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="46"></feGaussianBlur></filter>
+<radialGradient id="lg" gradientUnits="userSpaceOnUse" cx="-190" cy="700" r="1500"><stop offset="0" stop-color="#4FCB47" stop-opacity="1"></stop><stop offset="0.45" stop-color="#3DBD3A" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient><radialGradient id="lgb" gradientUnits="userSpaceOnUse" cx="-150" cy="2150" r="900"><stop offset="0" stop-color="#45C540" stop-opacity="1"></stop><stop offset="0.6" stop-color="#3AB938" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="larm" gradientUnits="userSpaceOnUse" cx="560" cy="1700" r="900"><stop offset="0" stop-color="#43C33E" stop-opacity="1"></stop><stop offset="1" stop-color="#36B337" stop-opacity="1"></stop></radialGradient><linearGradient id="ls" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#2FA23F"></stop><stop offset="1" stop-color="#17742A"></stop></linearGradient><radialGradient id="lp" gradientUnits="userSpaceOnUse" cx="0" cy="96" r="190"><stop offset="0" stop-color="#2F8A58" stop-opacity="1"></stop><stop offset="0.42" stop-color="#165237" stop-opacity="1"></stop><stop offset="0.8" stop-color="#0A2A18" stop-opacity="1"></stop><stop offset="1" stop-color="#07210F" stop-opacity="1"></stop></radialGradient><radialGradient id="lk" gradientUnits="userSpaceOnUse" cx="0" cy="60" r="110"><stop offset="0" stop-color="#7A4427" stop-opacity="1"></stop><stop offset="0.5" stop-color="#43200F" stop-opacity="1"></stop><stop offset="1" stop-color="#2A1008" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="lc" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"><stop offset="0" stop-color="#FF8E74" stop-opacity="0.85"></stop><stop offset="0.55" stop-color="#FF8E74" stop-opacity="0.6"></stop><stop offset="1" stop-color="#FF8E74" stop-opacity="0"></stop></radialGradient>
+<clipPath id="lhood"><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="lhole"><ellipse cx="0" cy="1281" rx="578" ry="486"></ellipse></clipPath><clipPath id="lbody"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path></clipPath><clipPath id="lall"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="ltum"><path d="M-250 1780 C-360 1920 -440 2110 -437 2310 C-433 2560 -230 2716 0 2716 C230 2716 433 2560 437 2310 C440 2110 360 1920 250 1780Z"></path></clipPath><clipPath id="leye"><ellipse rx="208" ry="192"></ellipse></clipPath><clipPath id="lkid"><ellipse rx="84" ry="88"></ellipse></clipPath>
+</defs><g transform="translate(0 -296) scale(0.25)"><g transform="rotate(0 0 1700)"><g transform="translate(-401 640)"><g transform="rotate(-40)" clip-path="url(#leye)"><g transform="rotate(40)"><g class="pupil" transform="translate(-20.3 65.7)"><circle r="118" fill="url(#lp)"></circle><circle cx="37" cy="-49" r="41" fill="#fff"></circle><circle cx="-40" cy="38" r="17" fill="#fff" opacity=".7"></circle></g></g></g>
+<g class="lid" opacity="0"><ellipse transform="rotate(-40)" rx="212" ry="196" fill="#37B338" filter="url(#lmid)"></ellipse><path d="M-128 16 Q0 128 128 16" fill="none" stroke="#0E4A20" stroke-width="32" stroke-linecap="round"></path></g></g><g transform="translate(401 640)"><g transform="rotate(40)" clip-path="url(#leye)"><g transform="rotate(-40)"><g class="pupil" transform="translate(-78.3 65.7)"><circle r="118" fill="url(#lp)"></circle><circle cx="37" cy="-49" r="41" fill="#fff"></circle><circle cx="-40" cy="38" r="17" fill="#fff" opacity=".7"></circle></g></g></g>
+<g class="lid" opacity="0"><ellipse transform="rotate(40)" rx="212" ry="196" fill="#37B338" filter="url(#lmid)"></ellipse><path d="M-128 16 Q0 128 128 16" fill="none" stroke="#0E4A20" stroke-width="32" stroke-linecap="round"></path></g></g><g transform="translate(-10 1300) rotate(-4)"><g class="face"><g transform="translate(-292 182) scale(98 74)"><circle r="1" fill="url(#lc)"></circle></g><g transform="translate(292 182) scale(98 74)"><circle r="1" fill="url(#lc)"></circle></g><path d="M-176 -136 Q-236 -190 -312 -106" fill="none" stroke="#3A1D12" stroke-width="27" stroke-linecap="round"></path><path d="M176 -136 Q236 -190 312 -106" fill="none" stroke="#3A1D12" stroke-width="27" stroke-linecap="round"></path><g transform="translate(-221 40)"><ellipse rx="84" ry="88" fill="#fff"></ellipse><g clip-path="url(#lkid)"><g class="iris" transform="translate(-0.9 18.9)"><ellipse rx="66" ry="84" fill="url(#lk)"></ellipse><circle cx="8" cy="-32" r="24" fill="#fff"></circle><circle cx="-20" cy="34" r="11" fill="#fff" opacity=".75"></circle></g></g><path d="M-86 14 C-88 -56 -50 -92 0 -92 C36 -92 60 -76 72 -50" fill="none" stroke="#33160C" stroke-width="17" stroke-linecap="round"></path></g><g transform="translate(221 40)"><ellipse rx="84" ry="88" fill="#fff"></ellipse><g clip-path="url(#lkid)"><g class="iris" transform="translate(-30.9 18.9)"><ellipse rx="66" ry="84" fill="url(#lk)"></ellipse><circle cx="8" cy="-32" r="24" fill="#fff"></circle><circle cx="-20" cy="34" r="11" fill="#fff" opacity=".75"></circle></g></g><path d="M86 14 C88 -56 50 -92 0 -92 C-36 -92 -60 -76 -72 -50" fill="none" stroke="#33160C" stroke-width="17" stroke-linecap="round"></path></g><path d="M-20 116 Q10 84 40 116" fill="none" stroke="#EB8E58" stroke-width="17" stroke-linecap="round"></path><path d="M-84 196 Q8 276 100 196" fill="none" stroke="#7E1823" stroke-width="26" stroke-linecap="round"></path></g></g></g></g></svg><svg class="cover" viewBox="-300 -300 600 512"><defs>
+<filter id="nbig" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-62" dy="-71.3" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="58" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.62"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="49.6" dy="62" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="46.400000000000006" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nmid" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-30" dy="-34.5" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="26" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="24" dy="30" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="20.8" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nlow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-20" dy="-23" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="17" result="a"></feGaussianBlur><feFlood flood-color="#08451C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="16" dy="20" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="13.600000000000001" result="b"></feGaussianBlur><feFlood flood-color="#5CCB5B" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="ncream" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-13" dy="-14.95" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="11" result="a"></feGaussianBlur><feFlood flood-color="#D9AE55" flood-opacity="0.75"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="10.4" dy="13" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="8.8" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.9"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nbelly" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-46" dy="-52.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="46" result="a"></feGaussianBlur><feFlood flood-color="#DDB55C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="36.800000000000004" dy="46" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="36.800000000000004" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.7"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nface" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-44" dy="-50.599999999999994" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="44" result="a"></feGaussianBlur><feFlood flood-color="#E2814E" flood-opacity="0.55"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="35.2" dy="44" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="35.2" result="b"></feGaussianBlur><feFlood flood-color="#FFF0DC" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nwhite" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-22" dy="-25.299999999999997" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="20" result="a"></feGaussianBlur><feFlood flood-color="#9DB6A6" flood-opacity="0.7"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="17.6" dy="22" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="16" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nhair" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-26" dy="-29.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="24" result="a"></feGaussianBlur><feFlood flood-color="#210D06" flood-opacity="0.5"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="20.8" dy="26" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="19.200000000000003" result="b"></feGaussianBlur><feFlood flood-color="#9A6245" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="nthing" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-12" dy="-13.799999999999999" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="9" result="a"></feGaussianBlur><feFlood flood-color="#1A1030" flood-opacity="0.32"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="9.600000000000001" dy="12" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="7.2" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="nb10" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter><filter id="nb26" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"></feGaussianBlur></filter><filter id="nb46" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="46"></feGaussianBlur></filter>
+<radialGradient id="ng" gradientUnits="userSpaceOnUse" cx="-190" cy="700" r="1500"><stop offset="0" stop-color="#4FCB47" stop-opacity="1"></stop><stop offset="0.45" stop-color="#3DBD3A" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient><radialGradient id="ngb" gradientUnits="userSpaceOnUse" cx="-150" cy="2150" r="900"><stop offset="0" stop-color="#45C540" stop-opacity="1"></stop><stop offset="0.6" stop-color="#3AB938" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="narm" gradientUnits="userSpaceOnUse" cx="560" cy="1700" r="900"><stop offset="0" stop-color="#43C33E" stop-opacity="1"></stop><stop offset="1" stop-color="#36B337" stop-opacity="1"></stop></radialGradient><linearGradient id="ns" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#2FA23F"></stop><stop offset="1" stop-color="#17742A"></stop></linearGradient><radialGradient id="np" gradientUnits="userSpaceOnUse" cx="0" cy="96" r="190"><stop offset="0" stop-color="#2F8A58" stop-opacity="1"></stop><stop offset="0.42" stop-color="#165237" stop-opacity="1"></stop><stop offset="0.8" stop-color="#0A2A18" stop-opacity="1"></stop><stop offset="1" stop-color="#07210F" stop-opacity="1"></stop></radialGradient><radialGradient id="nk" gradientUnits="userSpaceOnUse" cx="0" cy="60" r="110"><stop offset="0" stop-color="#7A4427" stop-opacity="1"></stop><stop offset="0.5" stop-color="#43200F" stop-opacity="1"></stop><stop offset="1" stop-color="#2A1008" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="nc" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"><stop offset="0" stop-color="#FF8E74" stop-opacity="0.85"></stop><stop offset="0.55" stop-color="#FF8E74" stop-opacity="0.6"></stop><stop offset="1" stop-color="#FF8E74" stop-opacity="0"></stop></radialGradient>
+<clipPath id="nhood"><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="nhole"><ellipse cx="0" cy="1281" rx="578" ry="486"></ellipse></clipPath><clipPath id="nbody"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path></clipPath><clipPath id="nall"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="ntum"><path d="M-250 1780 C-360 1920 -440 2110 -437 2310 C-433 2560 -230 2716 0 2716 C230 2716 433 2560 437 2310 C440 2110 360 1920 250 1780Z"></path></clipPath><clipPath id="neye"><ellipse rx="208" ry="192"></ellipse></clipPath><clipPath id="nkid"><ellipse rx="84" ry="88"></ellipse></clipPath>
+</defs><g transform="translate(0 -296) scale(0.25)"><g clip-path="url(#nhood)"><path transform="scale(-1 1) translate(-6 46)" d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="#0A3A18" opacity=".5" filter="url(#nb26)"></path></g><g clip-path="url(#nall)"><path transform="scale(-1 1) translate(-34 42)" d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="#0A5A22" opacity="0.5" filter="url(#nb26)"></path></g><g transform="scale(-1 1)"><path d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="url(#narm)" filter="url(#nmid)"></path><g opacity=".45" filter="url(#nb10)" transform="translate(6 14)" fill="#0A5A22"><path transform="translate(116 1240) rotate(152) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(226 1190) rotate(178) scale(1.2)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(336 1232) rotate(206) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g><g filter="url(#ncream)" fill="#FFF6DF"><path transform="translate(116 1240) rotate(152) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(226 1190) rotate(178) scale(1.2)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(336 1232) rotate(206) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g></g><g clip-path="url(#nhood)"><path transform="scale(1 1) translate(-6 46)" d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="#0A3A18" opacity=".5" filter="url(#nb26)"></path></g><g clip-path="url(#nall)"><path transform="scale(1 1) translate(-34 42)" d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="#0A5A22" opacity="0.5" filter="url(#nb26)"></path></g><g transform="scale(1 1)"><path d="M452 1990 C500 2110 640 2140 740 2080 C850 2010 872 1870 810 1756 C752 1656 640 1580 548 1500 C486 1440 454 1390 430 1310 C396 1196 280 1140 176 1180 C70 1222 30 1340 74 1440 C116 1530 220 1570 300 1640 C386 1716 430 1780 436 1860 C438 1910 438 1950 452 1990Z" fill="url(#narm)" filter="url(#nmid)"></path><g opacity=".45" filter="url(#nb10)" transform="translate(6 14)" fill="#0A5A22"><path transform="translate(116 1240) rotate(152) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(226 1190) rotate(178) scale(1.2)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(336 1232) rotate(206) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g><g filter="url(#ncream)" fill="#FFF6DF"><path transform="translate(116 1240) rotate(152) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(226 1190) rotate(178) scale(1.2)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(336 1232) rotate(206) scale(1.16)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g></g></g></svg><svg class="front" viewBox="-300 -300 600 512"><defs>
+<filter id="obig" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-62" dy="-71.3" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="58" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.62"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="49.6" dy="62" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="46.400000000000006" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="omid" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-30" dy="-34.5" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="26" result="a"></feGaussianBlur><feFlood flood-color="#0B6A2A" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="24" dy="30" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="20.8" result="b"></feGaussianBlur><feFlood flood-color="#A5F58F" flood-opacity="0.55"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="olow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-20" dy="-23" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="17" result="a"></feGaussianBlur><feFlood flood-color="#08451C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="16" dy="20" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="13.600000000000001" result="b"></feGaussianBlur><feFlood flood-color="#5CCB5B" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="ocream" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-13" dy="-14.95" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="11" result="a"></feGaussianBlur><feFlood flood-color="#D9AE55" flood-opacity="0.75"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="10.4" dy="13" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="8.8" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.9"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="obelly" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-46" dy="-52.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="46" result="a"></feGaussianBlur><feFlood flood-color="#DDB55C" flood-opacity="0.6"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="36.800000000000004" dy="46" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="36.800000000000004" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.7"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="oface" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-44" dy="-50.599999999999994" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="44" result="a"></feGaussianBlur><feFlood flood-color="#E2814E" flood-opacity="0.55"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="35.2" dy="44" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="35.2" result="b"></feGaussianBlur><feFlood flood-color="#FFF0DC" flood-opacity="0.6"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="owhite" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-22" dy="-25.299999999999997" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="20" result="a"></feGaussianBlur><feFlood flood-color="#9DB6A6" flood-opacity="0.7"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="17.6" dy="22" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="16" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="ohair" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-26" dy="-29.9" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="24" result="a"></feGaussianBlur><feFlood flood-color="#210D06" flood-opacity="0.5"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="20.8" dy="26" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="19.200000000000003" result="b"></feGaussianBlur><feFlood flood-color="#9A6245" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter><filter id="othing" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+<feOffset in="SourceAlpha" dx="-12" dy="-13.799999999999999" result="a"></feOffset><feGaussianBlur in="a" stdDeviation="9" result="a"></feGaussianBlur><feFlood flood-color="#1A1030" flood-opacity="0.32"></feFlood><feComposite in2="a" operator="out" result="s"></feComposite>
+<feOffset in="SourceAlpha" dx="9.600000000000001" dy="12" result="b"></feOffset><feGaussianBlur in="b" stdDeviation="7.2" result="b"></feGaussianBlur><feFlood flood-color="#FFFFFF" flood-opacity="0.5"></feFlood><feComposite in2="b" operator="out" result="l"></feComposite>
+<feMerge result="m"><feMergeNode in="SourceGraphic"></feMergeNode><feMergeNode in="s"></feMergeNode><feMergeNode in="l"></feMergeNode></feMerge><feComposite in="m" in2="SourceAlpha" operator="in"></feComposite></filter>
+<filter id="ob10" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"></feGaussianBlur></filter><filter id="ob26" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"></feGaussianBlur></filter><filter id="ob46" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="46"></feGaussianBlur></filter>
+<radialGradient id="og" gradientUnits="userSpaceOnUse" cx="-190" cy="700" r="1500"><stop offset="0" stop-color="#4FCB47" stop-opacity="1"></stop><stop offset="0.45" stop-color="#3DBD3A" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient><radialGradient id="ogb" gradientUnits="userSpaceOnUse" cx="-150" cy="2150" r="900"><stop offset="0" stop-color="#45C540" stop-opacity="1"></stop><stop offset="0.6" stop-color="#3AB938" stop-opacity="1"></stop><stop offset="1" stop-color="#2AA236" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="oarm" gradientUnits="userSpaceOnUse" cx="560" cy="1700" r="900"><stop offset="0" stop-color="#43C33E" stop-opacity="1"></stop><stop offset="1" stop-color="#36B337" stop-opacity="1"></stop></radialGradient><linearGradient id="os" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#2FA23F"></stop><stop offset="1" stop-color="#17742A"></stop></linearGradient><radialGradient id="op" gradientUnits="userSpaceOnUse" cx="0" cy="96" r="190"><stop offset="0" stop-color="#2F8A58" stop-opacity="1"></stop><stop offset="0.42" stop-color="#165237" stop-opacity="1"></stop><stop offset="0.8" stop-color="#0A2A18" stop-opacity="1"></stop><stop offset="1" stop-color="#07210F" stop-opacity="1"></stop></radialGradient><radialGradient id="ok" gradientUnits="userSpaceOnUse" cx="0" cy="60" r="110"><stop offset="0" stop-color="#7A4427" stop-opacity="1"></stop><stop offset="0.5" stop-color="#43200F" stop-opacity="1"></stop><stop offset="1" stop-color="#2A1008" stop-opacity="1"></stop></radialGradient>
+<radialGradient id="oc" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"><stop offset="0" stop-color="#FF8E74" stop-opacity="0.85"></stop><stop offset="0.55" stop-color="#FF8E74" stop-opacity="0.6"></stop><stop offset="1" stop-color="#FF8E74" stop-opacity="0"></stop></radialGradient>
+<clipPath id="ohood"><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="ohole"><ellipse cx="0" cy="1281" rx="578" ry="486"></ellipse></clipPath><clipPath id="obody"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path></clipPath><clipPath id="oall"><path d="M-548 1700 C-580 1940 -655 2150 -655 2370 C-655 2670 -430 2808 0 2808 C430 2808 655 2670 655 2370 C655 2150 580 1940 548 1700Z"></path><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z"></path></clipPath><clipPath id="otum"><path d="M-250 1780 C-360 1920 -440 2110 -437 2310 C-433 2560 -230 2716 0 2716 C230 2716 433 2560 437 2310 C440 2110 360 1920 250 1780Z"></path></clipPath><clipPath id="oeye"><ellipse rx="208" ry="192"></ellipse></clipPath><clipPath id="okid"><ellipse rx="84" ry="88"></ellipse></clipPath>
+</defs><g transform="translate(0 -296) scale(0.25)"><mask id="oout" maskUnits="userSpaceOnUse" x="-1200" y="1500" width="2400" height="900"><rect x="-1200" y="1500" width="2400" height="900" fill="#fff"></rect><path d="M0 240 C455 240 823 607 823 1060 C823 1190 776 1290 762 1420 C748 1590 690 1710 575 1762 C430 1834 200 1862 0 1862 C-200 1862 -430 1834 -575 1762 C-690 1710 -748 1590 -762 1420 C-776 1290 -823 1190 -823 1060 C-823 607 -455 240 0 240Z" fill="#000"></path></mask><g mask="url(#oout)"><g clip-path="url(#oall)"><path transform="scale(-1 1) translate(-34 42)" d="M500 1730 C680 1716 836 1838 838 1966 C838 2084 742 2146 640 2144 C536 2140 462 2070 460 1960 C458 1880 470 1800 500 1730Z" fill="#0A5A22" opacity="0" filter="url(#ob26)"></path></g><g transform="scale(-1 1)"><path d="M500 1730 C680 1716 836 1838 838 1966 C838 2084 742 2146 640 2144 C536 2140 462 2070 460 1960 C458 1880 470 1800 500 1730Z" fill="url(#oarm)" filter="url(#omid)"></path><g opacity=".45" filter="url(#ob10)" transform="translate(6 14)" fill="#0A5A22"><path transform="translate(738 2052) rotate(-10) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(640 2094) rotate(0) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(560 2042) rotate(14) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g><g filter="url(#ocream)" fill="#FFF6DF"><path transform="translate(738 2052) rotate(-10) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(640 2094) rotate(0) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(560 2042) rotate(14) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g></g><g clip-path="url(#oall)"><path transform="scale(1 1) translate(-34 42)" d="M500 1730 C680 1716 836 1838 838 1966 C838 2084 742 2146 640 2144 C536 2140 462 2070 460 1960 C458 1880 470 1800 500 1730Z" fill="#0A5A22" opacity="0" filter="url(#ob26)"></path></g><g transform="scale(1 1)"><path d="M500 1730 C680 1716 836 1838 838 1966 C838 2084 742 2146 640 2144 C536 2140 462 2070 460 1960 C458 1880 470 1800 500 1730Z" fill="url(#oarm)" filter="url(#omid)"></path><g opacity=".45" filter="url(#ob10)" transform="translate(6 14)" fill="#0A5A22"><path transform="translate(738 2052) rotate(-10) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(640 2094) rotate(0) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(560 2042) rotate(14) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g><g filter="url(#ocream)" fill="#FFF6DF"><path transform="translate(738 2052) rotate(-10) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(640 2094) rotate(0) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path><path transform="translate(560 2042) rotate(14) scale(1)" d="M0 -58 C36 -58 50 -30 50 -2 C50 32 24 60 0 60 C-24 60 -50 32 -50 -2 C-50 -30 -36 -58 0 -58Z"></path></g></g></g></g></svg><!--/js--></div>
+      <div class="tex" id="hero-tex"><!--js--><div class="tab"><img src="assets/mascote/tex-icone.svg" alt=""><span>tex — pesquisa</span></div><div class="win"><div class="ask"><b aria-hidden="true">›</b><span class="chip" hidden=""></span><input type="text" role="combobox" aria-expanded="true" aria-controls="tex1l" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="digite para buscar" aria-label="Pesquisa do Tex" aria-activedescendant="tex1-0" value="relat"></div><div class="segs"><div class="seg"><button type="button" data-f="all" aria-pressed="true">Tudo</button><button type="button" data-f="apps" aria-pressed="false">Apps<small>1</small></button><button type="button" data-f="files" aria-pressed="false">Arquivos<small>4</small></button><button type="button" data-f="folders" aria-pressed="false">Pastas<small>1</small></button></div><span class="hint">tab</span></div><div class="list" role="listbox" id="tex1l"><div class="group" role="presentation"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM68,96A12,12,0,1,1,80,84,12,12,0,0,1,68,96Zm40,0a12,12,0,1,1,12-12A12,12,0,0,1,108,96Z"></path></svg><span>Apps</span><small>1</small></div><div class="row " id="tex1-0" role="option" data-i="0" aria-selected="true"><span class="tile" style="--c:var(--app)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM68,96A12,12,0,1,1,80,84,12,12,0,0,1,68,96Zm40,0a12,12,0,1,1,12-12A12,12,0,0,1,108,96Z"></path></svg></span><span class="name">Relatórios do Mês</span><span class="path">C:\…\Menu Iniciar\Programas</span><span class="pill">App</span><span class="star"></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div><div class="group" role="presentation"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM152,88V44l44,44Z"></path></svg><span>Arquivos</span><small>4</small></div><div class="row " id="tex1-1" role="option" data-i="1" aria-selected="false"><span class="tile" style="--c:var(--file)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M44,120H212a4,4,0,0,0,4-4V88a8,8,0,0,0-2.34-5.66l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40v76A4,4,0,0,0,44,120ZM152,44l44,44H152Zm4,164.53a8.18,8.18,0,0,1-8.25,7.47H120a8,8,0,0,1-8-8V152.27a8.18,8.18,0,0,1,7.47-8.25,8,8,0,0,1,8.53,8v48h20A8,8,0,0,1,156,208.53ZM94.51,156.65,77.83,180l16.68,23.35a8,8,0,0,1-13,9.3L68,193.76,54.51,212.65a8,8,0,1,1-13-9.3L58.17,180,41.49,156.65a8,8,0,0,1,2.3-11.46,8.19,8.19,0,0,1,10.88,2.38L68,166.24l13.49-18.89a8,8,0,0,1,13,9.3Zm121.28,39.66a20.81,20.81,0,0,1-9.18,15.23C201.42,215,194.94,216,189.12,216a60.63,60.63,0,0,1-15.19-2,8,8,0,0,1,4.31-15.41c4.38,1.21,14.94,2.71,19.54-.35.89-.6,1.84-1.52,2.15-3.93.34-2.67-.72-4.1-12.78-7.59-9.35-2.7-25-7.23-23-23.12a20.58,20.58,0,0,1,8.95-14.94c11.84-8,30.72-3.31,32.83-2.76a8,8,0,0,1-4.07,15.48c-4.48-1.17-15.22-2.56-19.82.56a4.54,4.54,0,0,0-2,3.67c-.11.9-.13,1.08,1.12,1.9,2.31,1.49,6.45,2.68,10.45,3.84C201.48,174.17,218,179,215.79,196.31Z"></path></svg></span><span class="name">relatorio-vendas-2026.xlsx</span><span class="path">C:\…\Documentos\Trabalho</span><span class="when">2 h</span><span class="star"></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div><div class="row " id="tex1-2" role="option" data-i="2" aria-selected="false"><span class="tile" style="--c:var(--file)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M44,120H212a4,4,0,0,0,4-4V88a8,8,0,0,0-2.34-5.66l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40v76A4,4,0,0,0,44,120ZM152,44l44,44H152Zm72,108.53a8.18,8.18,0,0,1-8.25,7.47H192v16h15.73a8.17,8.17,0,0,1,8.25,7.47,8,8,0,0,1-8,8.53H192v15.73a8.17,8.17,0,0,1-7.47,8.25,8,8,0,0,1-8.53-8V152a8,8,0,0,1,8-8h32A8,8,0,0,1,224,152.53ZM64,144H48a8,8,0,0,0-8,8v55.73A8.17,8.17,0,0,0,47.47,216,8,8,0,0,0,56,208v-8h7.4c15.24,0,28.14-11.92,28.59-27.15A28,28,0,0,0,64,144Zm-.35,40H56V160h8a12,12,0,0,1,12,13.16A12.25,12.25,0,0,1,63.65,184ZM128,144H112a8,8,0,0,0-8,8v56a8,8,0,0,0,8,8h15.32c19.66,0,36.21-15.48,36.67-35.13A36,36,0,0,0,128,144Zm-.49,56H120V160h8a20,20,0,0,1,20,20.77C147.58,191.59,138.34,200,127.51,200Z"></path></svg></span><span class="name">Relatório Anual 2025.pdf</span><span class="path">C:\…\Trabalho\Arquivo</span><span class="when">1 d</span><span class="star"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"></path></svg></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div><div class="row " id="tex1-3" role="option" data-i="3" aria-selected="false"><span class="tile" style="--c:var(--file)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M44,120H212.07a4,4,0,0,0,4-4V88a8,8,0,0,0-2.34-5.66l-56-56A8,8,0,0,0,152.05,24H56A16,16,0,0,0,40,40v76A4,4,0,0,0,44,120Zm108-76,44,44h-44ZM52,144H36a8,8,0,0,0-8,8v56a8,8,0,0,0,8,8H51.33C71,216,87.55,200.52,88,180.87A36,36,0,0,0,52,144Zm-.49,56H44V160h8a20,20,0,0,1,20,20.77C71.59,191.59,62.35,200,51.52,200Zm170.67-4.28a8.26,8.26,0,0,1-.73,11.09,30,30,0,0,1-21.4,9.19c-17.65,0-32-16.15-32-36s14.36-36,32-36a30,30,0,0,1,21.4,9.19,8.26,8.26,0,0,1,.73,11.09,8,8,0,0,1-11.9.38A14.21,14.21,0,0,0,200.06,160c-8.82,0-16,9-16,20s7.18,20,16,20a14.25,14.25,0,0,0,10.23-4.66A8,8,0,0,1,222.19,195.72ZM128,144c-17.65,0-32,16.15-32,36s14.37,36,32,36,32-16.15,32-36S145.69,144,128,144Zm0,56c-8.83,0-16-9-16-20s7.18-20,16-20,16,9,16,20S136.86,200,128,200Z"></path></svg></span><span class="name">relatorio_mensal.docx</span><span class="path">C:\…\ana\Documentos</span><span class="when">3 d</span><span class="star"></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div><div class="row " id="tex1-4" role="option" data-i="4" aria-selected="false"><span class="tile" style="--c:var(--file)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M44,120H212a4,4,0,0,0,4-4V88a8,8,0,0,0-2.34-5.66l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40v76A4,4,0,0,0,44,120ZM152,44l44,44H152Zm4,164.53a8.18,8.18,0,0,1-8.25,7.47H120a8,8,0,0,1-8-8V152.27a8.18,8.18,0,0,1,7.47-8.25,8,8,0,0,1,8.53,8v48h20A8,8,0,0,1,156,208.53ZM94.51,156.65,77.83,180l16.68,23.35a8,8,0,0,1-13,9.3L68,193.76,54.51,212.65a8,8,0,1,1-13-9.3L58.17,180,41.49,156.65a8,8,0,0,1,2.3-11.46,8.19,8.19,0,0,1,10.88,2.38L68,166.24l13.49-18.89a8,8,0,0,1,13,9.3Zm121.28,39.66a20.81,20.81,0,0,1-9.18,15.23C201.42,215,194.94,216,189.12,216a60.63,60.63,0,0,1-15.19-2,8,8,0,0,1,4.31-15.41c4.38,1.21,14.94,2.71,19.54-.35.89-.6,1.84-1.52,2.15-3.93.34-2.67-.72-4.1-12.78-7.59-9.35-2.7-25-7.23-23-23.12a20.58,20.58,0,0,1,8.95-14.94c11.84-8,30.72-3.31,32.83-2.76a8,8,0,0,1-4.07,15.48c-4.48-1.17-15.22-2.56-19.82.56a4.54,4.54,0,0,0-2,3.67c-.11.9-.13,1.08,1.12,1.9,2.31,1.49,6.45,2.68,10.45,3.84C201.48,174.17,218,179,215.79,196.31Z"></path></svg></span><span class="name">relatorio-consolidado-por-regiao.xlsx</span><span class="path">C:\…\Trabalho\Relatórios</span><span class="when">dez 2025</span><span class="star"></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div><div class="group" role="presentation"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M232,88V200.89A15.13,15.13,0,0,1,216.89,216H40a16,16,0,0,1-16-16V64A16,16,0,0,1,40,48H93.33a16.12,16.12,0,0,1,9.6,3.2L130.67,72H216A16,16,0,0,1,232,88Z"></path></svg><span>Pastas</span><small>1</small></div><div class="row " id="tex1-5" role="option" data-i="5" aria-selected="false"><span class="tile" style="--c:var(--folder)"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M232,88V200.89A15.13,15.13,0,0,1,216.89,216H40a16,16,0,0,1-16-16V64A16,16,0,0,1,40,48H93.33a16.12,16.12,0,0,1,9.6,3.2L130.67,72H216A16,16,0,0,1,232,88Z"></path></svg></span><span class="name">Relatórios</span><span class="path">C:\…\Documentos\Trabalho</span><span class="when">12 jun</span><span class="star"></span><span class="ret"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></span></div></div><div class="foot"><img src="assets/mascote/tex-icone.svg" alt=""><span>App</span><span class="opt">· amostra com 46 itens</span><button type="button" class="main" tabindex="-1">Abrir <kbd><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></kbd></button><i></i><button type="button" tabindex="-1" aria-expanded="false">Ações <kbd>Ctrl</kbd><kbd>K</kbd></button></div></div><!--/js--></div>
+    </div>
+  </main>
 </div>
 
-<div class="card s4" style="padding: 28px; display: flex; flex-direction: column; gap: 18px">
-<span class="lbl" data-i18n="shortcuts">Atalhos</span>
-<div style="display: flex; flex-direction: column; gap: 10px; font-size: 15px">
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line)"><span class="mono" style="font-weight: 500" data-i18n="key-space">Alt + Espaço</span><span style="color: var(--muted)" data-i18n="act-search">buscar</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px"><span class="mono" style="font-weight: 500">Alt + V</span><span style="color: var(--muted)" data-i18n="act-history">histórico</span></div>
-</div>
-</div>
+<section class="first" id="frases">
+  <div class="wrap lines">
+    <div class="stick">
+      <h2 data-en="What else you can type">O que mais dá para digitar</h2>
+      <p class="lead" data-en="The search box also does sums, makes test data, strips the formatting from ID numbers and locks or shuts down the PC. Click a line to try it here.">O campo de busca também faz contas, gera dados de teste, tira a máscara de um CPF ou CNPJ e bloqueia ou desliga o PC. Clique numa linha para testar aqui.</p>
+      <p class="note" data-en="Sums, masks, generators and command names on this page run Tex's own Rust code, compiled to WebAssembly. The files are a made-up sample, and window and system commands only touch this page.">As contas, as máscaras, os geradores e os nomes de comando desta página usam o código do próprio Tex, em Rust, compilado para WebAssembly. Os arquivos são uma amostra inventada, e os comandos de janela e de sistema só mexem nesta página.</p>
+    </div>
+    <div class="phrases" id="phrases"><!--js--><h3>Contas, datas e fusos</h3><button type="button" data-q="15% de 320"><b aria-hidden="true">›</b><code>15% de 320</code><em class="">48</em></button><button type="button" data-q="10 ft em m"><b aria-hidden="true">›</b><code>10 ft em m</code><em class="">3,048 m</em></button><button type="button" data-q="17:30 - 9:00"><b aria-hidden="true">›</b><code>17:30 - 9:00</code><em class="">8 h 30 min</em></button><button type="button" data-q="dias até 31 mar"><b aria-hidden="true">›</b><code>dias até 31 mar</code><em class=""></em></button><button type="button" data-q="dias úteis até 31 mar"><b aria-hidden="true">›</b><code>dias úteis até 31 mar</code><em class=""></em></button><button type="button" data-q="hora em tóquio"><b aria-hidden="true">›</b><code>hora em tóquio</code><em class=""></em></button><h3>Dados de teste e máscaras</h3><button type="button" data-q="gerar cpf"><b aria-hidden="true">›</b><code>gerar cpf</code><em class=""></em></button><button type="button" data-q="gerar senha" data-fixed="1"><b aria-hidden="true">›</b><code>gerar senha</code><em class="word">com 16 caracteres</em></button><button type="button" data-q="limpar 12.345.678/0001-95"><b aria-hidden="true">›</b><code>limpar 12.345.678/0001-95</code><em class="">12345678000195</em></button><button type="button" data-q="formatar cep 01310100"><b aria-hidden="true">›</b><code>formatar cep 01310100</code><em class="">01310-100</em></button><h3>Windows e janelas</h3><button type="button" data-q="metade esquerda" data-fixed="1"><b aria-hidden="true">›</b><code>metade esquerda</code><em class="word">encaixa a janela</em></button><button type="button" data-q="alternar tema escuro" data-fixed="1"><b aria-hidden="true">›</b><code>alternar tema escuro</code><em class="word">troca na hora</em></button><button type="button" data-q="bloquear" data-fixed="1"><b aria-hidden="true">›</b><code>bloquear</code><em class="word">tranca a tela</em></button><button type="button" data-q="desligar" data-fixed="1"><b aria-hidden="true">›</b><code>desligar</code><em class="word">pede um segundo Enter</em></button><h3>Arquivos e apps</h3><button type="button" data-q="relat" data-fixed="1"><b aria-hidden="true">›</b><code>relat</code><em class="word">em todos os discos</em></button><button type="button" data-q="trabalho/.pdf" data-fixed="1"><b aria-hidden="true">›</b><code>trabalho/.pdf</code><em class="word">só naquela pasta</em></button><!--/js--></div>
+  </div>
 </section>
 
-<!-- Título -->
-<section style="padding: clamp(40px, 7vh, 72px) 0 8px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 20px">
-<h2 data-i18n="two" style="margin: 0; font-size: clamp(34px, 3.6vw, 68px); font-weight: 800; letter-spacing: -0.03em; line-height: 1">Dois atalhos. Tudo à mão.</h2>
-<span class="lbl" data-i18n="k-pair">Busca · Histórico</span>
+<section class="leaf" id="janelas">
+  <div class="wrap snap">
+    <div>
+      <h2 data-en="Tidy your windows by typing">Arrume as janelas digitando</h2>
+      <p class="lead" data-en="With a window in front, call Tex and write where it should go. There are 19 commands, in Portuguese and English.">Com uma janela na frente, chame o Tex e escreva onde ela deve ficar. São 19 comandos, em português e em inglês.</p>
+      <p class="lead" data-en="Here, the window is this page. Pick a shape.">Aqui, a janela é esta página. Escolha um formato.</p>
+    </div>
+    <div class="glyphs" id="glyphs"><!--js--><button type="button" data-w="0"><span class="glyph" style="--x:0%;--y:0%;--w:50%;--h:100%"></span>Metade esquerda</button><button type="button" data-w="1"><span class="glyph" style="--x:50%;--y:0%;--w:50%;--h:100%"></span>Metade direita</button><button type="button" data-w="2"><span class="glyph" style="--x:0%;--y:0%;--w:100%;--h:50%"></span>Metade de cima</button><button type="button" data-w="3"><span class="glyph" style="--x:0%;--y:50%;--w:100%;--h:50%"></span>Metade de baixo</button><button type="button" data-w="4"><span class="glyph" style="--x:0%;--y:0%;--w:50%;--h:50%"></span>Quarto superior esquerdo</button><button type="button" data-w="5"><span class="glyph" style="--x:50%;--y:0%;--w:50%;--h:50%"></span>Quarto superior direito</button><button type="button" data-w="6"><span class="glyph" style="--x:0%;--y:50%;--w:50%;--h:50%"></span>Quarto inferior esquerdo</button><button type="button" data-w="7"><span class="glyph" style="--x:50%;--y:50%;--w:50%;--h:50%"></span>Quarto inferior direito</button><button type="button" data-w="8"><span class="glyph" style="--x:0%;--y:0%;--w:33.33333333333333%;--h:100%"></span>Terço esquerdo</button><button type="button" data-w="9"><span class="glyph" style="--x:33.33333333333333%;--y:0%;--w:33.33333333333333%;--h:100%"></span>Terço do meio</button><button type="button" data-w="10"><span class="glyph" style="--x:66.66666666666666%;--y:0%;--w:33.33333333333333%;--h:100%"></span>Terço direito</button><button type="button" data-w="11"><span class="glyph" style="--x:0%;--y:0%;--w:66.66666666666666%;--h:100%"></span>Dois terços à esquerda</button><button type="button" data-w="12"><span class="glyph" style="--x:33.33333333333333%;--y:0%;--w:66.66666666666666%;--h:100%"></span>Dois terços à direita</button><button type="button" data-w="13"><span class="glyph" style="--x:0%;--y:0%;--w:100%;--h:100%"></span>Maximizar</button><button type="button" data-w="14"><span class="glyph" style="--x:5%;--y:5%;--w:90%;--h:90%"></span>Quase maximizar</button><!--/js--></div>
+  </div>
 </section>
 
-<!-- Busca -->
-<section class="bento" aria-label="Busca" data-i18n-aria="search-aria">
-<article class="card s8 r2" style="padding: clamp(24px, 3vw, 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 28px 40px; overflow: hidden">
-<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 14px">
-<span class="mono" style="font-size: 13px; color: var(--acc)" data-i18n="k01">01 · Busca</span>
-<h3 data-i18n="h-find" style="margin: 0; font-size: clamp(32px, min(3.4vw, 6vh), 52px); font-weight: 800; letter-spacing: -0.04em; line-height: 0.98">Ache pelo nome.</h3>
-<p data-i18n="p-find" style="margin: 0; font-size: 18px; line-height: 1.55; color: var(--ink2); max-width: 520px; text-wrap: pretty">Arquivos, pastas e programas num campo só. O resultado aparece enquanto você digita.</p>
-</div>
-<figure class="app" aria-label="Janela de pesquisa do Tex procurando por “notas”" data-i18n-aria="fig-search" style="margin: 0; flex: 999 1 460px; display: flex; flex-direction: column; min-width: 0">
-<div aria-hidden="true" class="pm" style="align-self: flex-start; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 6px; background: #2E9E3F; color: #FFFAEC; border-radius: 6px 6px 0 0; font-size: 11px; font-weight: 600"><img src="assets/app-icon.png" alt="" style="width: 16px; height: 16px; border-radius: 4px"><span data-i18n="tab-search">tex — pesquisa</span></div>
-<div aria-hidden="true" style="background: var(--a-paper); border-radius: 0 6px 6px 6px; box-shadow: 0 0 0 1px #2E9E3F, 0 20px 50px var(--a-shadow); overflow: hidden">
-<div style="display: flex; align-items: center; gap: 12px; padding: 18px 20px 14px">
-<span class="pm" style="font-size: 24px; font-weight: 500; color: #2E9E3F">›</span>
-<span class="pm" data-i18n-html="query" style="font-size: 24px; color: var(--a-ink)">notas<span class="caret"></span></span>
-</div>
-<div style="display: flex; align-items: flex-end; gap: 22px; padding: 0 20px; border-bottom: 1px solid var(--a-border); font-size: 13px; font-weight: 500">
-<span data-i18n="f-all" style="padding-bottom: 9px; border-bottom: 2px solid #2E9E3F; margin-bottom: -1px; color: var(--a-ink)">Tudo</span>
-<span data-i18n="f-apps" style="padding-bottom: 11px; color: var(--a-muted)">Apps</span>
-<span data-i18n="f-files" style="padding-bottom: 11px; color: var(--a-muted)">Arquivos</span>
-<span data-i18n="f-folders" style="padding-bottom: 11px; color: var(--a-muted)">Pastas</span>
-<span style="flex: 1"></span>
-<span class="pm hide-sm" style="padding-bottom: 10px; font-size: 11px; color: var(--a-muted)">tab ⇥</span>
-</div>
-<div style="padding: 4px 0 10px">
-<div class="pm" style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 6px; font-size: 11px; font-weight: 500; color: var(--a-muted); letter-spacing: 0.06em"><span data-i18n="h-apps">APPS</span><span style="flex: 1; height: 1px; background: var(--a-border2)"></span></div>
-<div style="display: grid; grid-template-columns: 20px minmax(0,1fr) minmax(0,42%) 22px; align-items: center; gap: 12px; margin: 0 8px; padding: 8px 12px; border-radius: 4px">
-<svg width="17" height="17" viewBox="0 0 256 256"><path d="M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16ZM80 176H64v-16h16Zm0-40H64v-16h16Zm0-40H64V80h16Zm112 80h-88v-16h88Zm0-40h-88v-16h88Zm0-40h-88V80h88Z" fill="#2E9E3F"></path></svg>
-<div data-i18n-html="app-name" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Bloco de <span style="text-decoration: underline; text-decoration-color: #F9C623; text-decoration-thickness: 3px; text-underline-offset: 3px">Notas</span></div>
-<div class="pm" style="font-size: 11.5px; color: var(--a-muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"></div>
-<span></span>
-</div>
-<div class="pm" style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 6px; font-size: 11px; font-weight: 500; color: var(--a-muted); letter-spacing: 0.06em"><span data-i18n="h-files">ARQUIVOS</span><span style="flex: 1; height: 1px; background: var(--a-border2)"></span></div>
-<div style="display: grid; grid-template-columns: 20px minmax(0,1fr) minmax(0,42%) 22px; align-items: center; gap: 12px; margin: 0 8px; padding: 8px 12px; border-radius: 4px; background: #2E9E3F; color: #FFFAEC">
-<svg width="17" height="17" viewBox="0 0 256 256"><path d="M213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66ZM152 88V44l44 44Z" fill="#FFFAEC"></path></svg>
-<div data-i18n-html="file-name" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="text-decoration: underline; text-decoration-color: #F9C623; text-decoration-thickness: 3px; text-underline-offset: 3px">notas</span>-reuniao.md</div>
-<div class="pm" data-i18n="path-work" style="font-size: 11.5px; color: #D3ECC9; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">…\Documentos\Trabalho</div>
-<span class="pm" style="font-size: 13px; font-weight: 500; color: #F9C623; text-align: right">↵</span>
-</div>
-<div style="display: grid; grid-template-columns: 20px minmax(0,1fr) minmax(0,42%) 22px; align-items: center; gap: 12px; margin: 0 8px; padding: 8px 12px; border-radius: 4px">
-<svg width="17" height="17" viewBox="0 0 256 256"><path d="M213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66ZM152 88V44l44 44Z" fill="#4A7BF7"></path></svg>
-<div data-i18n-html="file-name" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="text-decoration: underline; text-decoration-color: #F9C623; text-decoration-thickness: 3px; text-underline-offset: 3px">notas</span>-reuniao.md</div>
-<div class="pm" data-i18n="path-personal" style="font-size: 11.5px; color: var(--a-muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">…\Documentos\Pessoal</div>
-<span></span>
-</div>
-<div class="pm" style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 6px; font-size: 11px; font-weight: 500; color: var(--a-muted); letter-spacing: 0.06em"><span data-i18n="h-folders">PASTAS</span><span style="flex: 1; height: 1px; background: var(--a-border2)"></span></div>
-<div style="display: grid; grid-template-columns: 20px minmax(0,1fr) minmax(0,42%) 22px; align-items: center; gap: 12px; margin: 0 8px; padding: 8px 12px; border-radius: 4px">
-<svg width="17" height="17" viewBox="0 0 256 256"><path d="M216 72h-85.33l-27.74-20.8a16.12 16.12 0 0 0-9.6-3.2H40a16 16 0 0 0-16 16v136a16 16 0 0 0 16 16h176.89A15.13 15.13 0 0 0 232 200.89V88a16 16 0 0 0-16-16Z" fill="#F5A623"></path></svg>
-<div data-i18n-html="folder-name" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="text-decoration: underline; text-decoration-color: #F9C623; text-decoration-thickness: 3px; text-underline-offset: 3px">Notas</span> de estudo</div>
-<div class="pm" data-i18n="path-user" style="font-size: 11.5px; color: var(--a-muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">…\Usuários\ana\Documentos</div>
-<span></span>
-</div>
-</div>
-<div class="pm" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 9px 20px; background: var(--a-paper2); border-top: 1px solid var(--a-border); font-size: 11px; color: var(--a-ink2)">
-<span data-i18n="foot-nav">↑↓ navegar</span><span data-i18n="foot-open">↵ abrir</span><span class="hide-sm" data-i18n="foot-local">ctrl ↵ abrir local</span><span data-i18n="foot-clear">esc limpar</span>
-</div>
-</div>
-</figure>
-</article>
+<section id="historico">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h2 data-en="You copy it, Tex keeps it">Copiou, o Tex guardou</h2>
+        <p class="lead" data-en="Text and images go into the history on their own. Alt+V opens it and Enter gives the copy back. Try it: select any sentence on this page, copy it and look at the list.">Texto e imagem entram no histórico sozinhos. Alt+V abre, Enter devolve a cópia. Faça o teste: selecione qualquer frase desta página, copie e olhe a lista.</p>
+      </div>
+      <img src="assets/mascote/tex-copia.svg" alt="Tex segurando uma prancheta com itens copiados" data-en-alt="Tex holding a clipboard with copied items" width="280" height="357">
+    </div>
+    <div class="tex clip" id="clip"><!--js--><div class="tab"><img src="assets/mascote/tex-icone.svg" alt="">tex — clipboard</div><div class="win"><div class="ask"><b aria-hidden="true">›</b><input type="text" autocomplete="off" spellcheck="false" placeholder="buscar no histórico" aria-label="buscar no histórico"><span class="rec">Gravando</span></div><div class="segs"><div class="seg"><button type="button" data-f="all" aria-pressed="true">Tudo</button><button type="button" data-f="star" aria-pressed="false">Favoritos</button><button type="button" data-f="text" aria-pressed="false">Texto</button><button type="button" data-f="image" aria-pressed="false">Imagens</button></div></div><div class="body"><div class="list" role="listbox"><div class="group" role="presentation">Hoje</div><div class="row" role="option" data-i="0" aria-selected="true"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">Oi, Marina!</span><span class="star"></span><span class="when">10:15</span></div><div class="row" role="option" data-i="1" aria-selected="false"><img class="thumb" src="assets/mascote/tex-ola.svg" alt=""><span class="name">tex-acenando.png</span><span class="star"></span><span class="when">09:56</span></div><div class="row" role="option" data-i="2" aria-selected="false"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">https://github.com/LuizFer1/Tex/releases</span><span class="star"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"></path></svg></span><span class="when">09:43</span></div><div class="row" role="option" data-i="3" aria-selected="false"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">12.345.678/0001-95</span><span class="star"></span><span class="when">09:29</span></div><div class="row" role="option" data-i="4" aria-selected="false"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">SELECT * FROM pedidos WHERE status = 'aberto' ORDER BY criado_em DESC;</span><span class="star"></span><span class="when">09:12</span></div><div class="group" role="presentation">Ontem</div><div class="row" role="option" data-i="5" aria-selected="false"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">Reunião às 15h na sala 3</span><span class="star"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"></path></svg></span><span class="when">18:45</span></div><div class="row" role="option" data-i="6" aria-selected="false"><span class="tile"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,176H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm-8-56V44l44,44Z"></path></svg></span><span class="name">Lista: café, pão, leite, maçã</span><span class="star"></span><span class="when">17:11</span></div></div><div class="detail"><div class="see" tabindex="0">Oi, Marina!
 
-<div class="s4 r2" style="background: #FCD834; border-radius: 28px; overflow: hidden; min-height: 280px">
-<img class="shot fade" src="assets/mascot-search.png" alt="Tex com uma lupa, olhando uma pasta com arquivos" data-i18n-alt="alt-search" style="position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%">
-</div>
+Segue o orçamento revisado, com o que combinamos ontem:
+
+- estrutura metálica: R$ 18.400,00
+- mão de obra (12 dias): R$ 9.600,00
+- frete e montagem: R$ 1.250,00
+
+Total: R$ 29.250,00. Validade de 15 dias.</div><dl class="facts"><dt>Copiado de</dt><dd>outlook</dd><dt>Quando</dt><dd>22 de dez. de 2026, 10:15</dd><dt>Tamanho</dt><dd>219 B</dd><dt>Caracteres</dt><dd>216 · 37 palavras</dd></dl><div class="does"><button type="button" class="main" data-do="copy">Copiar</button><button type="button" data-do="mask">Máscara</button><button type="button" data-do="star" class="" aria-pressed="false" aria-label="Favoritar"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"></path></svg></button><button type="button" class="del" data-do="delete" aria-label="Excluir"><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM112,168a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm0-120H96V40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8Z"></path></svg></button></div></div></div><div class="foot"><img src="assets/mascote/tex-icone.svg" alt=""><span>Texto · salvando novas cópias</span><button type="button" class="main" data-do="copy" tabindex="-1">Copiar <kbd><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></kbd></button></div></div><!--/js--></div>
+    <div class="rules">
+      <p data-en="<strong>Repeated copies</strong>Each copy is its own entry, even when the text is the same. Renaming, editing or deleting one leaves the other alone."><strong>Cópias repetidas</strong>Cada cópia vira uma entrada, mesmo quando o texto é igual. Renomear, editar ou apagar uma não mexe na outra.</p>
+      <p data-en="<strong>Old copies</strong>They are removed after 3 days, 1 week or 1 month, or when the history reaches the size you set."><strong>Cópias antigas</strong>São apagadas depois de 3 dias, 1 semana ou 1 mês, ou quando o histórico chega ao tamanho que você definiu.</p>
+      <p data-en="<strong>Favorites</strong>They never expire and don't count toward the limit. Only you can delete them."><strong>Favoritos</strong>Não expiram e não contam no limite. Só você apaga.</p>
+    </div>
+  </div>
 </section>
 
-<!-- Histórico -->
-<section class="bento" aria-label="Histórico" data-i18n-aria="hist-aria" style="margin-top: 16px">
-<div class="s4" style="background: #FCD834; border-radius: 28px; overflow: hidden; min-height: 280px">
-<img class="shot fade" src="assets/mascot-clipboard.png" alt="Tex segurando uma prancheta com itens copiados" data-i18n-alt="alt-clip" style="position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%">
-</div>
-
-<article class="card s8 r2" style="padding: clamp(24px, 3vw, 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 28px 40px; overflow: hidden">
-<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 14px">
-<span class="mono" data-i18n="k02" style="font-size: 13px; color: var(--acc)">02 · Histórico</span>
-<h3 data-i18n="h-clip" style="margin: 0; font-size: clamp(32px, min(3.4vw, 6vh), 52px); font-weight: 800; letter-spacing: -0.04em; line-height: 0.98">Copiou? Está guardado.</h3>
-<p data-i18n="p-clip" style="margin: 0; font-size: 18px; line-height: 1.55; color: var(--ink2); max-width: 520px; text-wrap: pretty">Textos e imagens ficam salvos. Busque, favorite e cole de novo quando precisar.</p>
-</div>
-<figure class="app" aria-label="Janela do histórico do Tex com textos e uma imagem copiados" data-i18n-aria="fig-hist" style="margin: 0; flex: 999 1 460px; display: flex; flex-direction: column; min-width: 0">
-<div aria-hidden="true" class="pm" style="align-self: flex-start; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 6px; background: #2E9E3F; color: #FFFAEC; border-radius: 6px 6px 0 0; font-size: 11px; font-weight: 600"><img src="assets/app-icon.png" alt="" style="width: 16px; height: 16px; border-radius: 4px">tex — clipboard</div>
-<div aria-hidden="true" style="background: var(--a-paper); border-radius: 0 6px 6px 6px; box-shadow: 0 0 0 1px #2E9E3F, 0 20px 50px var(--a-shadow); overflow: hidden">
-<div style="display: flex; align-items: center; gap: 10px; padding: 16px 20px 12px">
-<span class="pm" style="font-size: 20px; font-weight: 500; color: #2E9E3F">›</span>
-<span class="pm" data-i18n="ph-hist" style="flex: 1; min-width: 0; font-size: 18px; color: var(--a-muted2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">buscar no histórico</span>
-<span class="pm" style="display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; box-sizing: border-box; border: 1.5px solid var(--a-muted2); border-radius: 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--a-ink2)"><span style="width: 7px; height: 7px; background: #2E9E3F"></span><span data-i18n="rec">GRAVANDO</span></span>
-</div>
-<div style="display: flex; align-items: flex-end; gap: 22px; padding: 0 20px; border-bottom: 1px solid var(--a-border); font-size: 13px; font-weight: 500">
-<span data-i18n="f-all" style="padding-bottom: 9px; border-bottom: 2px solid #2E9E3F; margin-bottom: -1px; color: var(--a-ink)">Tudo</span>
-<span data-i18n="f-fav" style="padding-bottom: 11px; color: var(--a-muted)">Favoritos</span>
-<span data-i18n="f-text" style="padding-bottom: 11px; color: var(--a-muted)">Texto</span>
-<span data-i18n="f-img" style="padding-bottom: 11px; color: var(--a-muted)">Imagens</span>
-</div>
-<div style="padding: 4px 0 12px">
-<div class="pm" data-i18n="h-today" style="padding: 12px 20px 6px; font-size: 11px; font-weight: 500; color: var(--a-muted); letter-spacing: 0.06em">HOJE</div>
-<div style="display: grid; grid-template-columns: 44px 18px minmax(0,1fr) 16px; align-items: center; gap: 10px; margin: 2px 10px; padding: 9px 10px; border-radius: 5px; background: var(--a-paper2); box-shadow: inset 0 0 0 1.5px #2E9E3F">
-<span class="pm" style="font-size: 11.5px; color: var(--a-muted)">14:32</span>
-<svg width="15" height="15" viewBox="0 0 256 256"><path d="M213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66ZM152 88V44l44 44Z" fill="#4A7BF7"></path></svg>
-<span data-i18n="clip1" style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Reunião passou para quinta, às 15h.</span>
-<svg width="13" height="13" viewBox="0 0 256 256"><path d="M234.29 114.85l-45 38.83L203 211.75a16.4 16.4 0 0 1-24.5 17.82L128 198.49l-50.53 31.08A16.4 16.4 0 0 1 53 211.75l13.76-58.07-45-38.83A16.46 16.46 0 0 1 31.08 86l59-4.76 22.76-55.08a16.36 16.36 0 0 1 30.27 0l22.75 55.08 59 4.76a16.46 16.46 0 0 1 9.37 28.86Z" fill="#2E9E3F"></path></svg>
-</div>
-<div style="display: grid; grid-template-columns: 44px 18px minmax(0,1fr) 16px; align-items: center; gap: 10px; margin: 2px 10px; padding: 9px 10px">
-<span class="pm" style="font-size: 11.5px; color: var(--a-muted)">13:05</span>
-<svg width="15" height="15" viewBox="0 0 256 256"><path d="M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16Zm-60 48a12 12 0 1 1-12 12 12 12 0 0 1 12-12Zm60 112H40v-20.69l52.69-52.68 56 56 31.31-31.32L216 187.31Z" fill="#8B45C9"></path></svg>
-<span style="display: flex; align-items: center; gap: 10px; min-width: 0"><span style="width: 44px; height: 28px; flex: none; box-sizing: border-box; border-radius: 2px; border: 1px solid var(--a-muted2); background: #F9C623"></span><span data-i18n="clip-img" style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">foto-viagem.png</span><span class="pm hide-sm" style="font-size: 11px; color: var(--a-muted)">1280×720</span></span>
-<span></span>
-</div>
-<div style="display: grid; grid-template-columns: 44px 18px minmax(0,1fr) 16px; align-items: center; gap: 10px; margin: 2px 10px; padding: 9px 10px">
-<span class="pm" style="font-size: 11.5px; color: var(--a-muted)">11:48</span>
-<svg width="15" height="15" viewBox="0 0 256 256"><path d="M213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66ZM152 88V44l44 44Z" fill="#4A7BF7"></path></svg>
-<span data-i18n="clip3" style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Lista: café, pão, leite, maçã</span>
-<span></span>
-</div>
-</div>
-<div class="pm" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 9px 20px; background: var(--a-paper2); border-top: 1px solid var(--a-border); font-size: 11px; color: var(--a-ink2)">
-<span data-i18n="foot-copy">↵ copiar</span><span data-i18n="foot-del">del excluir</span><span style="flex: 1"></span><span class="hide-sm" data-i18n="foot-saving" style="color: var(--a-muted)">salvando novas cópias</span>
-</div>
-</div>
-</figure>
-</article>
-
-<div class="card s4" style="padding: 28px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px">
-<span class="lbl" data-i18n="priv">Privacidade</span>
-<div style="display: flex; flex-direction: column; gap: 8px">
-<span data-i18n="priv-h" style="font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05">Sem conta. Sem nuvem.</span>
-<span data-i18n="priv-p" style="font-size: 15px; line-height: 1.5; color: var(--muted)">Tudo fica no seu computador e funciona sem internet.</span>
-</div>
-</div>
+<section class="nap">
+  <div class="wrap">
+    <img src="assets/mascote/tex-dorme.svg" alt="Tex dormindo" data-en-alt="Tex asleep" width="360" height="458">
+    <div>
+      <h2 data-en="When you don't need it, it sleeps">Quando você não precisa, ele dorme</h2>
+      <dl class="figures">
+        <div><dt data-en="of memory in the tray">de memória na bandeja</dt><dd>37 MB</dd></div>
+        <div><dt data-en="of CPU while it waits">de processador enquanto espera</dt><dd>0%</dd></div>
+      </dl>
+      <p class="note" data-en="Tex 1.0.0 measured on one Windows 10 PC with its windows closed. The service that keeps the file index is a separate process and grows with the number of files; on that PC it used 138 MB.">Tex 1.0.0 medido num PC com Windows 10, com as janelas fechadas. O serviço que mantém o índice de arquivos é outro processo e cresce com a quantidade de arquivos; nesse PC, usava 138 MB.</p>
+    </div>
+  </div>
 </section>
 
-<!-- Funcionalidades menores -->
-<section style="padding: clamp(40px, 7vh, 72px) 0 8px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 20px">
-<h2 data-i18n="h-more" style="margin: 0; font-size: clamp(30px, 3vw, 52px); font-weight: 800; letter-spacing: -0.03em; line-height: 1">E mais alguns atalhos.</h2>
-<span class="lbl" data-i18n="k-more">Calculadora · Leitor</span>
+<section class="night" id="privacidade">
+  <div class="wrap">
+    <div class="priv">
+      <div>
+        <h2 data-en="What you copy is nobody else's business">O que você copia não é da conta de ninguém</h2>
+        <p class="lead" data-en="Tex has no account, no cloud and no telemetry. Here is what it keeps and what it asks the internet for.">O Tex não tem conta, nuvem nem telemetria. Aqui está o que ele guarda e o que ele pede à internet.</p>
+      </div>
+      <img src="assets/mascote/tex-nao-olha.svg" alt="Tex tapando os olhos" data-en-alt="Tex covering its eyes" width="340" height="433">
+    </div>
+    <div class="ledger">
+      <div>
+        <h3 data-en="Stays on your computer">Fica no seu computador</h3>
+        <ul>
+          <li data-en="<strong>The clipboard history</strong>Names and content encrypted in <code>%LOCALAPPDATA%\Tex</code>. Windows protects the key for your account."><strong>O histórico de cópias</strong>Nomes e conteúdo criptografados em <code>%LOCALAPPDATA%\Tex</code>. O Windows protege a chave para a sua conta.</li>
+          <li data-en="<strong>The file index</strong>Names and folders, never what is inside the files."><strong>O índice de arquivos</strong>Nomes e pastas, nunca o que há dentro dos arquivos.</li>
+          <li data-en="<strong>The apps you open through it</strong>Only to suggest the ones you use most. You can clear the list or turn it off."><strong>Os apps que você abre por ele</strong>Só para sugerir os mais usados. Dá para limpar a lista ou desligar.</li>
+          <li data-en="<strong>The passwords it makes</strong>They go to the clipboard and stay out of the history. You can also pause capture or ignore whole apps."><strong>As senhas que ele gera</strong>Vão para a área de transferência e ficam fora do histórico. Você também pode pausar a captura ou ignorar apps inteiros.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 data-en="Asks the internet for">Pede à internet</h3>
+        <ul>
+          <li data-en="<strong>New versions</strong>Checks the releases on GitHub, downloads the installer and verifies its signature. You can turn it off."><strong>Versão nova</strong>Consulta as versões no GitHub, baixa o instalador e confere a assinatura. Dá para desligar.</li>
+          <li data-en="<strong>Images in Markdown files</strong>Only in the reader, and only if you turn it on. Off by default."><strong>Imagens em arquivos Markdown</strong>Só no leitor, e só se você ligar. Vem desligado.</li>
+          <li data-en="<strong>Nothing else</strong>Search, sums, time zones, masks and generators work offline."><strong>Mais nada</strong>Busca, contas, fusos, máscaras e geradores funcionam sem internet.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
 </section>
 
-<section class="bento" aria-label="Funcionalidades menores" data-i18n-aria="more-aria">
-<article class="card s6" style="padding: clamp(24px, 3vw, 40px); display: flex; flex-direction: column; gap: 28px">
-<div style="display: flex; flex-direction: column; gap: 12px">
-<span class="mono" data-i18n="k03" style="font-size: 13px; color: var(--acc)">03 · Calculadora rápida</span>
-<h3 data-i18n="h-calc" style="margin: 0; font-size: clamp(26px, min(2.4vw, 4.5vh), 38px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05">Contas sem abrir outro programa.</h3>
-<p data-i18n="p-calc" style="margin: 0; font-size: 17px; line-height: 1.55; color: var(--ink2); max-width: 480px; text-wrap: pretty">Digite a conta na busca e o resultado aparece em cima da lista. Enter copia.</p>
-</div>
-<figure class="app" aria-label="Busca do Tex calculando 52% de 900, com resultado 468" data-i18n-aria="fig-calc" style="margin: 0; margin-top: auto">
-<div aria-hidden="true" style="background: var(--a-paper); border-radius: 6px; box-shadow: 0 0 0 1px #2E9E3F, 0 20px 50px var(--a-shadow); overflow: hidden">
-<div style="display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--a-border)">
-<span class="pm" style="font-size: 22px; font-weight: 500; color: #2E9E3F">›</span>
-<span class="pm" data-i18n="calc-q" style="font-size: 22px; color: var(--a-ink)">52% de 900</span>
-</div>
-<div style="display: flex; align-items: center; gap: 12px; margin: 8px; padding: 12px 14px; border-radius: 4px; background: #2E9E3F; color: #FFFAEC">
-<span class="pm" style="flex: 1; font-size: 22px; font-weight: 500">= 468</span>
-<span class="pm" data-i18n="calc-copy" style="font-size: 11px; color: #D3ECC9">↵ copiar</span>
-</div>
-</div>
-</figure>
-<div style="display: flex; flex-wrap: wrap; gap: 8px">
-<span class="mono" data-i18n="ex1" style="font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line-hi); border-radius: 999px; color: var(--ink2)">10 ft em m</span>
-<span class="mono" data-i18n="ex2" style="font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line-hi); border-radius: 999px; color: var(--ink2)">dias até 31 mar</span>
-<span class="mono" data-i18n="ex3" style="font-size: 12.5px; padding: 6px 12px; border: 1px solid var(--line-hi); border-radius: 999px; color: var(--ink2)">hora em tóquio</span>
-</div>
-</article>
-
-<article class="card s6" style="padding: clamp(24px, 3vw, 40px); display: flex; flex-direction: column; gap: 28px">
-<div style="display: flex; flex-direction: column; gap: 12px">
-<span class="mono" data-i18n="k04" style="font-size: 13px; color: var(--acc)">04 · Pré-visualização</span>
-<h3 data-i18n="h-read" style="margin: 0; font-size: clamp(26px, min(2.4vw, 4.5vh), 38px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05">Espie o arquivo antes de abrir.</h3>
-<p data-i18n-html="p-read" style="margin: 0; font-size: 17px; line-height: 1.55; color: var(--ink2); max-width: 480px; text-wrap: pretty"><span class="mono" style="color: var(--ink)">Shift + Enter</span> num arquivo de texto mostra o conteúdo ali mesmo, com Markdown formatado. Dá para buscar dentro dele e corrigir textos curtos.</p>
-</div>
-<figure class="app" aria-label="Pré-visualização do arquivo notas-reuniao.md no Tex" data-i18n-aria="fig-read" style="margin: 0; margin-top: auto">
-<div aria-hidden="true" style="background: var(--a-paper); border-radius: 6px; box-shadow: 0 0 0 1px #2E9E3F, 0 20px 50px var(--a-shadow); overflow: hidden">
-<div class="pm" style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--a-paper2); border-bottom: 1px solid var(--a-border); font-size: 12px; color: var(--a-muted)">
-<svg width="14" height="14" viewBox="0 0 256 256"><path d="M213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66ZM152 88V44l44 44Z" fill="#4A7BF7"></path></svg>
-<span data-i18n="read-file" style="color: var(--a-ink2)">notas-reuniao.md</span>
-</div>
-<div style="padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 10px">
-<span data-i18n="read-h" style="font-size: 20px; font-weight: 600; color: var(--a-ink)">Notas da reunião</span>
-<span data-i18n-html="read-p" style="font-size: 14px; line-height: 1.6; color: var(--a-ink2)">Lançamento confirmado para <strong style="font-weight: 600; color: var(--a-ink)">quinta, às 15h</strong>.</span>
-<ul style="margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; color: var(--a-ink2)">
-<li data-i18n="read-li1">Revisar os textos da página</li>
-<li data-i18n="read-li2">Trocar as imagens do topo</li>
-</ul>
-</div>
-</div>
-</figure>
-</article>
+<section id="instalar">
+  <div class="wrap two">
+    <div>
+      <h2 data-en="From the installer to your first Alt+Space">Do instalador ao primeiro Alt+Espaço</h2>
+      <ol class="steps">
+        <li data-en="<strong>Run the installer</strong>It asks for administrator rights because the search service reads the disk's file table. It has no certificate yet: if Windows warns you, choose More info, then Run anyway."><strong>Rode o instalador</strong>Ele pede administrador porque o serviço de busca lê a tabela de arquivos do disco. Ainda não tem certificado: se o Windows avisar, escolha Mais informações e Executar assim mesmo.</li>
+        <li data-en="<strong>Answer nine questions</strong>The usual answer is already picked. Nothing is captured before you finish."><strong>Responda nove perguntas</strong>A resposta mais comum já vem marcada. Nada é capturado antes de você terminar.</li>
+        <li data-en="<strong>Press Alt+Space</strong>If that shortcut is taken, choose another in Settings."><strong>Aperte Alt+Espaço</strong>Se esse atalho já tiver dono, escolha outro nas Configurações.</li>
+      </ol>
+      <a class="btn green" href="https://github.com/LuizFer1/Tex/releases/latest" data-en="Download for Windows">Baixar para Windows</a>
+    </div>
+    <div>
+      <h2 data-en="Eight shortcuts to learn">Oito atalhos para decorar</h2>
+      <ul class="keys" id="keys"><!--js--><li><span><kbd>Alt</kbd><kbd>Espaço</kbd></span>Abre a pesquisa</li><li><span><kbd>Alt</kbd><kbd>V</kbd></span>Abre o histórico de cópias</li><li><span><kbd><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></kbd></span>Abre, copia ou aplica</li><li><span><kbd>Ctrl</kbd><kbd><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></kbd></span>Mostra o arquivo na pasta</li><li><span><kbd>Shift</kbd><kbd><svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="M200,32V176a8,8,0,0,1-8,8H67.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L67.31,168H184V32a8,8,0,0,1,16,0Z"></path></svg></kbd></span>Lê texto e Markdown no próprio Tex</li><li><span><kbd>Ctrl</kbd><kbd>K</kbd></span>Lista tudo o que dá para fazer com o item</li><li><span><kbd>Tab</kbd></span>Troca entre apps, arquivos e pastas</li><li><span><kbd>Esc</kbd></span>Guarda o Tex</li><!--/js--></ul>
+    </div>
+  </div>
 </section>
 
-<!-- Fecho -->
-<section class="bento" aria-label="Baixar" data-i18n-aria="close-aria" style="margin-top: clamp(40px, 7vh, 72px)">
-<div class="s12" style="background: #F9C623; color: #2A2117; border-radius: 28px; padding: clamp(28px, 4vw, 56px); display: flex; flex-direction: column; justify-content: space-between; gap: 40px">
-<div style="display: flex; flex-direction: column; gap: 16px">
-<span data-i18n="close-h" style="font-size: clamp(32px, min(3.4vw, 6vh), 52px); font-weight: 800; letter-spacing: -0.04em; line-height: 0.98; text-wrap: balance">Seu computador, ao alcance.</span>
-<p data-i18n-html="close-p" style="margin: 0; font-size: clamp(17px, 1.3vw, 20px); line-height: 1.5; letter-spacing: -0.01em; color: #4A3B22; max-width: 560px; text-wrap: pretty"><strong style="font-weight: 600; color: #2A2117">Feito por uma pessoa só.</strong> Se o Tex te ajuda, um café no Ko-fi mantém o projeto andando.</p>
-</div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px">
-<a class="pill beam" href="https://github.com/LuizFer1/Tex/releases" style="background: #0F0D0A; color: #FFFFFF"><span class="shine" data-i18n="download">Baixar para Windows</span>
-<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"></path></svg></a>
-<a class="pill beam beam-l" href="https://ko-fi.com/fernandodantasdev" target="_blank" rel="noopener noreferrer" style="border: 1.5px solid #2A2117; color: #2A2117">
-<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"></path><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"></path><path d="M8 3v3M12 3v3"></path></svg>
-<span data-i18n="coffee">Pague-me um café</span></a>
-<a class="pill beam beam-l" href="https://github.com/LuizFer1/Tex" target="_blank" rel="noopener noreferrer" style="border: 1.5px solid #2A2117; color: #2A2117"><span data-i18n="github">Contribua no GitHub</span></a>
-</div>
-</div>
+<section class="end">
+  <div class="wrap">
+    <div class="text">
+      <h2 data-en="Made by one person">Feito por uma pessoa só</h2>
+      <p class="lead" data-en="If Tex helps you, a coffee on Ko-fi keeps the project going.">Se o Tex te ajuda, um café no Ko-fi mantém o projeto andando.</p>
+      <div class="go">
+        <a class="btn" href="https://github.com/LuizFer1/Tex/releases/latest" data-en="Download for Windows">Baixar para Windows</a>
+        <a class="quiet" href="https://ko-fi.com/fernandodantasdev" data-en="Buy me a coffee">Pague-me um café</a>
+      </div>
+    </div>
+    <img src="assets/mascote/tex-pronto.svg" alt="Tex comemorando" data-en-alt="Tex celebrating" width="440" height="560">
+  </div>
 </section>
-
-<footer style="margin-top: 40px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 12px; line-height: 1.6; color: var(--muted)" class="mono">
-<span><a href="https://github.com/LuizFer1/Tex" style="color: var(--muted)">GitHub</a> · <a href="https://github.com/LuizFer1/Tex/releases" style="color: var(--muted)" data-i18n="foot-releases">Versões</a> · <a href="https://ko-fi.com/fernandodantasdev" style="color: var(--muted)">Ko-fi</a> · <span data-i18n="foot-use">Uso pessoal e não comercial</span> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" style="color: var(--muted)">PolyForm Noncommercial 1.0.0</a></span>
-<span>Required Notice: Copyright (c) 2026 Luiz Fernando (https://github.com/LuizFer1/Tex)</span>
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/LuizFer1/Tex">GitHub</a>
+    <a href="https://github.com/LuizFer1/Tex/releases" data-en="Releases">Versões</a>
+    <a href="https://ko-fi.com/fernandodantasdev">Ko-fi</a>
+    <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" data-en="PolyForm Noncommercial 1.0.0 license, noncommercial use">Licença PolyForm Noncommercial 1.0.0, uso não comercial</a>
+    <p>Required Notice: Copyright (c) 2026 Luiz Fernando (https://github.com/LuizFer1/Tex)</p>
+  </div>
 </footer>
-
-</main>
 </div>
-<script>
-(function () {
-  var root = document.getElementById('tex');
-  var themeBtn = document.getElementById('theme-toggle');
-  var langBtn = document.getElementById('lang-toggle');
-  var currentLang = 'pt';
-  var mark = 'text-decoration: underline; text-decoration-color: #F9C623; text-decoration-thickness: 3px; text-underline-offset: 3px';
-  function hi(text) { return '<span style="' + mark + '">' + text + '</span>'; }
-  var copy = {
-    pt: {
-      title: 'Tex — Seu computador, ao alcance',
-      description: 'Ache qualquer arquivo em segundos e nunca mais perca o que você copiou. Assistente de mesa para Windows.',
-      'lang-aria': 'Português',
-      'theme-aria': 'Tema claro',
-      download: 'Baixar para Windows',
-      'hero-aria': 'Apresentação',
-      win: 'Para Windows',
-      linux: 'Linux em desenvolvimento',
-      mac: 'macOS no futuro',
-      'hero-title': 'Seu computador, <span class="hl">ao alcance.</span>',
-      'hero-lead': 'Ache qualquer arquivo em segundos e nunca mais perca o que você copiou.',
-      github: 'Contribua no GitHub',
-      coffee: 'Pague-me um café',
-      'alt-welcome': 'Tex, a criança de capuz de dinossauro verde, sorrindo',
-      shortcuts: 'Atalhos',
-      'key-space': 'Alt + Espaço',
-      'act-search': 'buscar',
-      'act-history': 'histórico',
-      two: 'Dois atalhos. Tudo à mão.',
-      'k-pair': 'Busca · Histórico',
-      'search-aria': 'Busca',
-      k01: '01 · Busca',
-      'h-find': 'Ache pelo nome.',
-      'p-find': 'Arquivos, pastas e programas num campo só. O resultado aparece enquanto você digita.',
-      'fig-search': 'Janela de pesquisa do Tex procurando por “notas”',
-      'tab-search': 'tex — pesquisa',
-      query: 'notas<span class="caret"></span>',
-      'f-all': 'Tudo',
-      'f-apps': 'Apps',
-      'f-files': 'Arquivos',
-      'f-folders': 'Pastas',
-      'h-apps': 'APPS',
-      'app-name': 'Bloco de ' + hi('Notas'),
-      'h-files': 'ARQUIVOS',
-      'file-name': hi('notas') + '-reuniao.md',
-      'path-work': '…\\Documentos\\Trabalho',
-      'path-personal': '…\\Documentos\\Pessoal',
-      'h-folders': 'PASTAS',
-      'folder-name': hi('Notas') + ' de estudo',
-      'path-user': '…\\Usuários\\ana\\Documentos',
-      'foot-nav': '↑↓ navegar',
-      'foot-open': '↵ abrir',
-      'foot-local': 'ctrl ↵ abrir local',
-      'foot-clear': 'esc limpar',
-      'alt-search': 'Tex com uma lupa, olhando uma pasta com arquivos',
-      'hist-aria': 'Histórico',
-      k02: '02 · Histórico',
-      'h-clip': 'Copiou? Está guardado.',
-      'p-clip': 'Textos e imagens ficam salvos. Busque, favorite e cole de novo quando precisar.',
-      'fig-hist': 'Janela do histórico do Tex com textos e uma imagem copiados',
-      'ph-hist': 'buscar no histórico',
-      rec: 'GRAVANDO',
-      'f-fav': 'Favoritos',
-      'f-text': 'Texto',
-      'f-img': 'Imagens',
-      'h-today': 'HOJE',
-      clip1: 'Reunião passou para quinta, às 15h.',
-      'clip-img': 'foto-viagem.png',
-      clip3: 'Lista: café, pão, leite, maçã',
-      'foot-copy': '↵ copiar',
-      'foot-del': 'del excluir',
-      'foot-saving': 'salvando novas cópias',
-      'alt-clip': 'Tex segurando uma prancheta com itens copiados',
-      priv: 'Privacidade',
-      'priv-h': 'Sem conta. Sem nuvem.',
-      'priv-p': 'Tudo fica no seu computador e funciona sem internet.',
-      'h-more': 'E mais alguns atalhos.',
-      'k-more': 'Calculadora · Leitor',
-      'more-aria': 'Funcionalidades menores',
-      k03: '03 · Calculadora rápida',
-      'h-calc': 'Contas sem abrir outro programa.',
-      'p-calc': 'Digite a conta na busca e o resultado aparece em cima da lista. Enter copia.',
-      'fig-calc': 'Busca do Tex calculando 52% de 900, com resultado 468',
-      'calc-q': '52% de 900',
-      'calc-copy': '↵ copiar',
-      ex1: '10 ft em m',
-      ex2: 'dias até 31 mar',
-      ex3: 'hora em tóquio',
-      k04: '04 · Pré-visualização',
-      'h-read': 'Espie o arquivo antes de abrir.',
-      'p-read': '<span class="mono" style="color: var(--ink)">Shift + Enter</span> num arquivo de texto mostra o conteúdo ali mesmo, com Markdown formatado. Dá para buscar dentro dele e corrigir textos curtos.',
-      'fig-read': 'Pré-visualização do arquivo notas-reuniao.md no Tex',
-      'read-file': 'notas-reuniao.md',
-      'read-h': 'Notas da reunião',
-      'read-p': 'Lançamento confirmado para <strong style="font-weight: 600; color: var(--a-ink)">quinta, às 15h</strong>.',
-      'read-li1': 'Revisar os textos da página',
-      'read-li2': 'Trocar as imagens do topo',
-      'close-aria': 'Baixar',
-      'close-h': 'Seu computador, ao alcance.',
-      'close-p': '<strong style="font-weight: 600; color: #2A2117">Feito por uma pessoa só.</strong> Se o Tex te ajuda, um café no Ko-fi mantém o projeto andando.',
-      'foot-releases': 'Versões',
-      'foot-use': 'Uso pessoal e não comercial'
-    },
-    en: {
-      title: 'Tex — Your desktop, within reach',
-      description: 'Find any file in seconds and never lose what you copied. A desktop assistant for Windows.',
-      'lang-aria': 'English',
-      'theme-aria': 'Light theme',
-      download: 'Download for Windows',
-      'hero-aria': 'Intro',
-      win: 'For Windows',
-      linux: 'Linux in development',
-      mac: 'macOS later',
-      'hero-title': 'Your desktop, <span class="hl">within reach.</span>',
-      'hero-lead': 'Find any file in seconds and never lose what you copied.',
-      github: 'Contribute on GitHub',
-      coffee: 'Buy me a coffee',
-      'alt-welcome': 'Tex, the kid in a green dinosaur hood, smiling',
-      shortcuts: 'Shortcuts',
-      'key-space': 'Alt + Space',
-      'act-search': 'search',
-      'act-history': 'history',
-      two: 'Two shortcuts. Everything at hand.',
-      'k-pair': 'Search · History',
-      'search-aria': 'Search',
-      k01: '01 · Search',
-      'h-find': 'Find it by name.',
-      'p-find': 'Files, folders, and programs in one field. Results show up as you type.',
-      'fig-search': 'Tex search window looking for “notes”',
-      'tab-search': 'tex — search',
-      query: 'notes<span class="caret"></span>',
-      'f-all': 'All',
-      'f-apps': 'Apps',
-      'f-files': 'Files',
-      'f-folders': 'Folders',
-      'h-apps': 'APPS',
-      'app-name': hi('Notes'),
-      'h-files': 'FILES',
-      'file-name': hi('notes') + '-meeting.md',
-      'path-work': '…\\Documents\\Work',
-      'path-personal': '…\\Documents\\Personal',
-      'h-folders': 'FOLDERS',
-      'folder-name': 'Study ' + hi('notes'),
-      'path-user': '…\\Users\\ana\\Documents',
-      'foot-nav': '↑↓ navigate',
-      'foot-open': '↵ open',
-      'foot-local': 'ctrl ↵ open location',
-      'foot-clear': 'esc clear',
-      'alt-search': 'Tex with a magnifying glass, looking at a folder of files',
-      'hist-aria': 'History',
-      k02: '02 · History',
-      'h-clip': 'Copied? It’s kept.',
-      'p-clip': 'Text and images stay saved. Search, favorite, and paste them again when you need them.',
-      'fig-hist': 'Tex history window with copied text and an image',
-      'ph-hist': 'search history',
-      rec: 'RECORDING',
-      'f-fav': 'Favorites',
-      'f-text': 'Text',
-      'f-img': 'Images',
-      'h-today': 'TODAY',
-      clip1: 'Meeting moved to Thursday, 3pm.',
-      'clip-img': 'trip-photo.png',
-      clip3: 'List: coffee, bread, milk, apple',
-      'foot-copy': '↵ copy',
-      'foot-del': 'del delete',
-      'foot-saving': 'saving new copies',
-      'alt-clip': 'Tex holding a clipboard of copied items',
-      priv: 'Privacy',
-      'priv-h': 'No account. No cloud.',
-      'priv-p': 'It stays on your computer and works without internet.',
-      'h-more': 'And a few more shortcuts.',
-      'k-more': 'Calculator · Reader',
-      'more-aria': 'Smaller features',
-      k03: '03 · Quick calculator',
-      'h-calc': 'Math without opening another program.',
-      'p-calc': 'Type the sum in search and the result sits above the list. Enter copies it.',
-      'fig-calc': 'Tex search calculating 52% of 900, result 468',
-      'calc-q': '52% of 900',
-      'calc-copy': '↵ copy',
-      ex1: '10 ft in m',
-      ex2: 'days until 31 mar',
-      ex3: 'time in tokyo',
-      k04: '04 · Preview',
-      'h-read': 'Look at the file before you open it.',
-      'p-read': '<span class="mono" style="color: var(--ink)">Shift + Enter</span> on a text file shows it right there, with formatted Markdown. You can search inside it and fix short texts.',
-      'fig-read': 'Preview of notes-meeting.md in Tex',
-      'read-file': 'notes-meeting.md',
-      'read-h': 'Meeting notes',
-      'read-p': 'Launch confirmed for <strong style="font-weight: 600; color: var(--a-ink)">Thursday, 3pm</strong>.',
-      'read-li1': 'Review the page copy',
-      'read-li2': 'Swap the top images',
-      'close-aria': 'Download',
-      'close-h': 'Your desktop, within reach.',
-      'close-p': '<strong style="font-weight: 600; color: #2A2117">Built by one person.</strong> If Tex helps you, a coffee on Ko-fi keeps the project going.',
-      'foot-releases': 'Releases',
-      'foot-use': 'Personal, noncommercial use'
-    }
-  };
 
-  function fill(dict) {
-    var nodes = root.querySelectorAll('[data-i18n]');
-    for (var i = 0; i < nodes.length; i++) {
-      var key = nodes[i].getAttribute('data-i18n');
-      if (dict[key] != null) nodes[i].textContent = dict[key];
-    }
-    nodes = root.querySelectorAll('[data-i18n-html]');
-    for (var j = 0; j < nodes.length; j++) {
-      var htmlKey = nodes[j].getAttribute('data-i18n-html');
-      if (dict[htmlKey] != null) nodes[j].innerHTML = dict[htmlKey];
-    }
-    nodes = document.querySelectorAll('[data-i18n-aria]');
-    for (var k = 0; k < nodes.length; k++) {
-      var ariaKey = nodes[k].getAttribute('data-i18n-aria');
-      if (dict[ariaKey] != null) nodes[k].setAttribute('aria-label', dict[ariaKey]);
-    }
-    nodes = root.querySelectorAll('[data-i18n-alt]');
-    for (var n = 0; n < nodes.length; n++) {
-      var altKey = nodes[n].getAttribute('data-i18n-alt');
-      if (dict[altKey] != null) nodes[n].setAttribute('alt', dict[altKey]);
-    }
-  }
+<button type="button" id="tray" hidden aria-label="Abrir o Tex" data-en-label="Open Tex"><img src="assets/mascote/tex-icone.svg" alt=""><span data-en="Open Tex">Abrir o Tex</span></button>
+<div id="call" hidden role="dialog" aria-modal="true" aria-label="Tex"><div class="tex" id="call-tex"></div></div>
+<div id="hud" role="status" hidden></div>
+<button type="button" id="over" hidden></button>
 
-  function applyLang(lang, paint) {
-    if (lang !== 'en') lang = 'pt';
-    currentLang = lang;
-    var dict = copy[lang];
-    document.documentElement.lang = lang === 'en' ? 'en' : 'pt-BR';
-    document.title = dict.title;
-    var desc = document.querySelector('meta[name="description"]');
-    if (desc) desc.setAttribute('content', dict.description);
-    langBtn.textContent = lang === 'en' ? 'EN' : 'PT';
-    langBtn.setAttribute('aria-label', dict['lang-aria']);
-    if (paint) {
-      fill(dict);
-      root.classList.add('settled');
-    }
-  }
-
-  function applyTheme(light) {
-    root.classList.toggle('light', light);
-    root.classList.toggle('dark', !light);
-    document.documentElement.classList.toggle('light', light);
-    themeBtn.setAttribute('aria-pressed', light ? 'true' : 'false');
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', light ? '#FFFAEC' : '#0F0D0A');
-  }
-
-  function reveal(btn, change, soft) {
-    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) { change(); return; }
-    if (!document.startViewTransition) {
-      root.classList.add('theming');
-      change();
-      setTimeout(function () { root.classList.remove('theming'); }, 400);
-      return;
-    }
-    var box = btn.getBoundingClientRect();
-    var x = box.left + box.width / 2;
-    var y = box.top + box.height / 2;
-    var r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    var at = ' at ' + x + 'px ' + y + 'px)';
-    var t;
-    if (soft) {
-      var html = document.documentElement;
-      html.style.setProperty('--vx', x + 'px');
-      html.style.setProperty('--vy', y + 'px');
-      html.classList.add('soft');
-      t = document.startViewTransition(change);
-      t.ready.then(function () {
-        var opts = { duration: 750, easing: 'cubic-bezier(.4,0,.2,1)' };
-        html.animate({ '--r': ['0px', (r + 160) + 'px'], filter: ['blur(4px)', 'blur(0)'] }, Object.assign({ pseudoElement: '::view-transition-new(root)' }, opts));
-        html.animate({ opacity: [1, 0], filter: ['blur(0)', 'blur(4px)'] }, Object.assign({ pseudoElement: '::view-transition-old(root)' }, opts));
-      }).catch(function () {});
-      t.finished.then(function () { html.classList.remove('soft'); }, function () { html.classList.remove('soft'); });
-      return;
-    }
-    t = document.startViewTransition(change);
-    t.ready.then(function () {
-      document.documentElement.animate(
-        { clipPath: ['circle(0px' + at, 'circle(' + r + 'px' + at] },
-        { duration: 600, easing: 'cubic-bezier(.65,0,.35,1)', pseudoElement: '::view-transition-new(root)' }
-      );
-    }).catch(function () {});
-  }
-
-  var savedLang = null;
-  try {
-    savedLang = localStorage.getItem('tex-lang');
-  } catch (e) {}
-  applyTheme(root.classList.contains('light'));
-  applyLang(savedLang === 'en' ? 'en' : 'pt', savedLang === 'en');
-
-  themeBtn.addEventListener('click', function () {
-    var light = !root.classList.contains('light');
-    reveal(themeBtn, function () { applyTheme(light); });
-    try { localStorage.setItem('tex-theme', light ? 'light' : 'dark'); } catch (e) {}
-  });
-  langBtn.addEventListener('click', function () {
-    var lang = currentLang === 'en' ? 'pt' : 'en';
-    reveal(langBtn, function () { applyLang(lang, true); }, true);
-    try { localStorage.setItem('tex-lang', lang); } catch (e) {}
-  });
-})();
-</script>
+<script src="js/icons.js"></script>
+<script src="js/mascot.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/tex.js"></script>
+<script src="js/site.js"></script>
 </body>
 </html>
