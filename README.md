@@ -4,7 +4,10 @@
 
 Tex is a personal desktop assistant for Windows. It lives in the tray and comes up when you call it: one box to find files, folders, and apps, a history of what you copy, a calculator, mask tools and test-data generators in that same box, and a reader for the text files you find.
 
-![Tex](crates/tex-app/ui/assets/app-icon.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/popup-dark.png">
+  <img src="docs/popup-light.png" width="700" alt="The Tex popup in Portuguese: the search box, a banner with example commands, two favorites and three suggested apps">
+</picture>
 
 [Download the installer](https://github.com/LuizFer1/Tex/releases). **Alt+Space** opens search. **Alt+V** opens the clipboard history. Both shortcuts can be changed.
 
@@ -125,15 +128,16 @@ The history is a file on this computer, in `%LOCALAPPDATA%\Tex`. Names and conte
 
 Tex does not try to recognize passwords. You can pause capture, ignore apps, let Tex skip copies that other apps mark as private, and delete entries yourself.
 
-The only network use is checking [this repository's releases](https://github.com/LuizFer1/Tex/releases) for a new version and downloading the signed installer. The check waits until the first-run questions are done, and it stays off while "Check for updates automatically" is off. "Check now" in Settings runs it on purpose. Nothing about you or your files is sent.
+Tex uses the network for two things:
 
-The second network use is remote images in Markdown files. Tex loads an `https://` image only when **Load images from the internet** is on in Settings › General, which is off by default, or when you press **Load images from the internet** in the reader's banner for that window. While it is off, the reader shows the image's alt text. Remote images are kept in memory only, never on disk.
+- **Updates.** Tex checks [this repository's releases](https://github.com/LuizFer1/Tex/releases) for a new version and downloads the signed installer. The check waits until the first-run questions are done, and it stays off while "Check for updates automatically" is off. "Check now" in Settings runs it on purpose. Nothing about you or your files is sent.
+- **Remote images in Markdown files.** Tex loads an `https://` image only when **Load images from the internet** is on in Settings › General, which is off by default, or when you press **Load images from the internet** in the reader's banner for that window. While it is off, the reader shows the image's alt text. Remote images are kept in memory only, never on disk.
 
 ## First run and settings
 
 The first launch asks nine questions. Each one already has the usual choice selected: light or dark theme, whether the Windows key opens search, whether Tex starts with Windows, whether it checks for updates, what Enter does on a result, whether search includes hidden files, whether Tex may keep what you copy, whether picking a history entry also pastes it, and when old entries are removed. Nothing is captured until you finish or close the questions.
 
-Every answer can be changed later. Settings is in the tray menu, or **Ctrl+,** in the search box, on four tabs:
+Every answer can be changed later. Settings is in the tray menu, or **Ctrl+,** in the search box, on five tabs:
 
 - **General.** Language (follow Windows, Portuguese, or English), theme (light, dark, or follow Windows; light is the default), shortcuts, the Windows key, start with Windows, which monitor the popup uses, and updates. "Redo" walks through the first-run questions again.
 - **Search.** How long the last query stays, hidden and system files, excluded folders, which categories appear, what Enter does, the calculator, and the suggested apps.
