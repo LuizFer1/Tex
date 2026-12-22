@@ -13,7 +13,6 @@ global TabPill {
 
 export component TabItem inherits Rectangle {
     in property <string> text;
-    in property <string> number;
     // The results the tab holds, shown after its name; empty hides it.
     in property <string> count;
     in property <bool> active;
@@ -82,17 +81,6 @@ export component TabItem inherits Rectangle {
         padding-left: root.side;
         padding-right: root.side;
         spacing: 6px;
-        if root.number != "": Text {
-            text: root.number;
-            font-family: Tokens.mono-font;
-            font-size: Tokens.size-kicker;
-            color: Tokens.glass ? (root.active ? Tokens.ink : Tokens.muted) : (root.active ? Tokens.action-strong : Tokens.muted);
-            animate color {
-                duration: Tokens.motion;
-                easing: cubic-bezier(0.2, 0, 0, 1);
-            }
-            vertical-alignment: center;
-        }
         Text {
             text: root.text;
             font-size: root.font-size;

@@ -402,11 +402,11 @@ msgstr "tex — clipboard"
 msgid "search history"
 msgstr "buscar no histórico"
 
-msgid "RECORDING"
-msgstr "GRAVANDO"
+msgid "Recording"
+msgstr "Gravando"
 
-msgid "PAUSED"
-msgstr "PAUSADO"
+msgid "Paused"
+msgstr "Pausado"
 
 msgid "Today"
 msgstr "Hoje"
@@ -465,8 +465,8 @@ msgstr "nada por aqui."
 msgid "Mark entries with the star to keep them here."
 msgstr "Marque itens com a estrela para guardá-los aqui."
 
-msgid "Capture is paused. Resume it with the PAUSED button."
-msgstr "A captura está pausada. Retome pelo botão PAUSADO."
+msgid "Capture is paused. Resume it with the Paused button."
+msgstr "A captura está pausada. Retome pelo botão Pausado."
 
 msgid "Copy anything and I'll keep it here."
 msgstr "Copie qualquer coisa e eu guardo aqui."
@@ -561,8 +561,8 @@ msgstr "Nove perguntas rápidas para revisar suas escolhas. O que você já usa 
 msgid "{0} of {1}"
 msgstr "{0} de {1}"
 
-msgid "DEFAULT"
-msgstr "PADRÃO"
+msgid "Default"
+msgstr "Padrão"
 
 msgid "or"
 msgstr "ou"

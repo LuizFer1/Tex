@@ -467,7 +467,6 @@ export component SettingsWindow inherits Window {
                                         spacing: 2px;
                                         for label[index] in root.tab-labels: TabItem {
                                             pad: 10px;
-                                            number: "0" + (index + 1);
                                             text: label;
                                             font-size: Tokens.size-tab;
                                             active: root.current-tab == index;
@@ -546,11 +545,9 @@ export component SettingsWindow inherits Window {
                                             padding-bottom: 12px;
                                             spacing: 4px;
                                             Text {
-                                                text: "TEX " + root.version;
-                                                font-family: Tokens.mono-font;
-                                                font-size: Tokens.size-kicker;
-                                                font-weight: 600;
-                                                letter-spacing: Tokens.size-kicker * 0.08;
+                                                text: "Tex " + root.version;
+                                                font-size: Tokens.size-meta;
+                                                font-weight: 700;
                                                 color: Tokens.banner-kicker;
                                             }
                                             Paragraph {
