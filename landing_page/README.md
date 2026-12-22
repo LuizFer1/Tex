@@ -8,7 +8,7 @@ No projeto importado deste repositório, o diretório raiz é `landing_page`, o 
 
 Troque no `index.html`:
 
-- `1.0.0` e `12 MB` a cada versão;
+- a versão e o tamanho do instalador, em `.fine`, a cada versão;
 - o endereço em `og:url` e `og:image`, se o domínio mudar;
 - `37 MB`, `0%` e `138 MB` se medir de novo em outra máquina.
 
