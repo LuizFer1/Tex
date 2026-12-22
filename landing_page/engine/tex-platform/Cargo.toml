@@ -1,0 +1,6 @@
+[package]
+name = "tex-platform"
+description = "So os tipos que os comandos usam; o crate real chama o Windows"
+version = "1.0.0"
+edition = "2024"
+publish = false

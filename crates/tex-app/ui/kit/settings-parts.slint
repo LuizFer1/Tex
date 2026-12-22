@@ -3,11 +3,10 @@ import { FocusRing } from "focus.slint";
 import { Icon, Icons } from "icon.slint";
 import { Button, ButtonKind } from "button.slint";
 
+/// The small muted title above a section, a column or a day.
 export component Kicker inherits Text {
-    font-family: Tokens.mono-font;
-    font-size: Tokens.size-kicker;
-    font-weight: 500;
-    letter-spacing: Tokens.size-kicker * 0.08;
+    font-size: Tokens.size-meta;
+    font-weight: 700;
     color: Tokens.muted;
 }
 
@@ -39,7 +38,7 @@ export component Section inherits VerticalLayout {
     padding-top: root.first ? 22px : 28px;
     spacing: 0px;
     Kicker {
-        text: root.title.to-uppercase();
+        text: root.title;
     }
     if root.description != "": VerticalLayout {
         padding-top: 8px;

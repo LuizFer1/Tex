@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { FocusRing, Icon, Icons, Keycap, OptionCard, TitleButton } from "kit/kit.slint";
+import { FocusRing, Icon, Icons, Keycap, Kicker, OptionCard, TitleButton } from "kit/kit.slint";
 
 struct OnboardingChoice {
     label: string,
@@ -519,8 +519,8 @@ export component OnboardingWindow inherits Window {
                             }
                             if !root.is-done: Text {
                                 text: root.upgrade
-                                    ? @tr("Nine quick questions to review your choices. What you already use is selected — if it looks good, just press Enter.")
-                                    : @tr("Nine quick questions and we're ready. The default option is already selected — if it looks good, just press Enter.");
+                                    ? @tr("Nine quick questions to review your choices. What you already use is selected. If it looks good, just press Enter.")
+                                    : @tr("Nine quick questions and we're ready. The default option is already selected. If it looks good, just press Enter.");
                                 font-size: Tokens.size-result;
                                 color: Tokens.ink-2;
                                 wrap: word-wrap;
@@ -573,28 +573,15 @@ export component OnboardingWindow inherits Window {
                         HorizontalLayout {
                             alignment: start;
                             spacing: 8px;
-                            Text {
-                                text: root.current.tab.to-uppercase();
-                                font-family: Tokens.mono-font;
-                                font-size: Tokens.size-kicker;
-                                font-weight: 500;
-                                letter-spacing: Tokens.size-kicker * 0.08;
+                            Kicker {
+                                text: root.current.tab;
                                 color: Tokens.action-strong;
                             }
-                            Text {
+                            Kicker {
                                 text: "·";
-                                font-family: Tokens.mono-font;
-                                font-size: Tokens.size-kicker;
-                                font-weight: 500;
-                                color: Tokens.muted;
                             }
-                            Text {
-                                text: @tr("{0} of {1}", root.step, root.question-count).to-uppercase();
-                                font-family: Tokens.mono-font;
-                                font-size: Tokens.size-kicker;
-                                font-weight: 500;
-                                letter-spacing: Tokens.size-kicker * 0.08;
-                                color: Tokens.muted;
+                            Kicker {
+                                text: @tr("{0} of {1}", root.step, root.question-count);
                             }
                         }
                         Rectangle {
@@ -621,7 +608,7 @@ export component OnboardingWindow inherits Window {
                                     label: root.current.first.label;
                                     selected: root.selected == 0;
                                     is-default: true;
-                                    badge: @tr("DEFAULT");
+                                    badge: @tr("Default");
                                     preview-background: root.preview-background(root.current.first, root.selected == 0);
                                     picked => {
                                         root.select(0);

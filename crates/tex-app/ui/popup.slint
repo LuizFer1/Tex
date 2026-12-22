@@ -1,6 +1,6 @@
 import { Tokens } from "theme.slint";
 import { HistoryText } from "history.slint";
-import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, SelectionRing, SelectionSlide } from "kit/kit.slint";
+import { Icon, Icons, TextField, ScrollBar, TabItem, TabRail, TabBar, TabbedFrame, ActionBar, ActionPanel, PanelRow, EmptyState, Kicker, SelectionRing, SelectionSlide } from "kit/kit.slint";
 
 export struct ResultRow {
     header: bool,
@@ -233,34 +233,36 @@ component HeaderIcon inherits VerticalLayout {
     }
 }
 
-component GlassGroupHeader inherits HorizontalLayout {
+/// The title of a group of rows. The classic look also draws a line up to the right edge.
+component GroupHeader inherits HorizontalLayout {
     in property <string> title;
     in property <string> count;
     in property <image> icon;
 
-    padding-left: 22px;
+    padding-left: Tokens.glass ? 22px : 20px;
     padding-right: 20px;
     padding-top: 10px;
     spacing: 6px;
     HeaderIcon {
         source: root.icon;
     }
-    Text {
+    Kicker {
         text: root.title;
-        font-size: Tokens.size-label - 2px;
-        font-weight: 800;
-        color: Tokens.muted;
         vertical-alignment: center;
     }
-    if root.count != "": Text {
+    if root.count != "": Kicker {
         text: root.count;
-        font-size: Tokens.size-label - 2px;
         font-weight: 600;
-        color: Tokens.muted;
         vertical-alignment: center;
     }
-    Rectangle {
+    VerticalLayout {
         horizontal-stretch: 1;
+        padding-left: 4px;
+        alignment: center;
+        if !Tokens.glass: Rectangle {
+            height: 1px;
+            background: Tokens.border-2;
+        }
     }
 }
 
@@ -274,36 +276,9 @@ component MaskItem inherits Rectangle {
 
     property <string> group-title: root.item.kind == 0 ? @tr("Masks") : root.item.kind == 4 ? @tr("Generators") : @tr("Clipboard history");
 
-    if root.item.header && Tokens.glass: GlassGroupHeader {
+    if root.item.header: GroupHeader {
         title: root.group-title;
         icon: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
-    }
-
-    if root.item.header && !Tokens.glass: HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 10px;
-        spacing: 10px;
-        HeaderIcon {
-            source: root.item.kind == 0 ? Icons.copy-duotone : root.item.kind == 4 ? Icons.arrows-clockwise : Icons.clipboard-text;
-        }
-        Text {
-            text: root.group-title.to-uppercase();
-            font-family: Tokens.mono-font;
-            font-size: Tokens.size-kicker;
-            font-weight: 500;
-            letter-spacing: Tokens.size-kicker * 0.06;
-            color: Tokens.muted;
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Rectangle {
-                height: 1px;
-                background: Tokens.border-2;
-            }
-        }
     }
 
     if !root.item.header: Rectangle {
@@ -408,7 +383,7 @@ component CommandChip inherits Rectangle {
         }
         Text {
             text: root.word.to-lowercase();
-            font-size: 12px;
+            font-size: Tokens.size-meta;
             font-weight: 800;
             color: Tokens.tag-ink;
             vertical-alignment: center;
@@ -417,10 +392,6 @@ component CommandChip inherits Rectangle {
 }
 
 component HomeBanner inherits Rectangle {
-    in property <int> hour;
-
-    property <string> greeting: root.hour < 12 ? @tr("Good morning") : root.hour < 18 ? @tr("Good afternoon") : @tr("Good evening");
-
     height: 92px;
     border-radius: 12px;
     background: Tokens.highlight;
@@ -448,15 +419,8 @@ component HomeBanner inherits Rectangle {
         alignment: center;
         spacing: 3px;
         Text {
-            text: root.greeting;
-            font-size: 12px;
-            font-weight: 800;
-            color: Tokens.banner-kicker;
-            overflow: elide;
-        }
-        Text {
-            text: @tr("Files, apps, accounts and windows in one place.");
-            font-size: 16px;
+            text: @tr("Type a name, a sum or a command");
+            font-size: Tokens.size-banner;
             font-weight: 800;
             color: Tokens.banner-ink;
             overflow: elide;
@@ -464,7 +428,7 @@ component HomeBanner inherits Rectangle {
         Text {
             text: @tr("generate cpf · clean · 15% of 320 · left half");
             font-family: Tokens.mono-font;
-            font-size: 12px;
+            font-size: Tokens.size-path;
             font-weight: 500;
             color: Tokens.banner-ink-2;
             overflow: elide;
@@ -488,42 +452,14 @@ component ResultItem inherits Rectangle {
     property <string> armed-title: root.item.sys-cmd == 4 ? @tr("Press Enter again to sign out") : root.item.sys-cmd == 5 ? @tr("Press Enter again to restart") : root.item.sys-cmd == 6 ? @tr("Press Enter again to shut down") : @tr("Press Enter again to empty the recycle bin");
     property <string> detail-text: root.item.bin-state == 1 ? @tr("empty") : root.item.bin-state == 2 ? @tr("{0} items · {1}", root.item.bin-items, HistoryText.size-text(root.item.bin-size, root.item.bin-unit)) : "";
     property <string> group-title: root.item.category == 6 ? @tr("System") : root.item.category == 5 ? @tr("Window · {0}", root.window-title) : root.item.category == 3 ? @tr("Favorites") : root.item.category == 4 ? @tr("Suggestions") : root.item.category == 0 ? @tr("Apps") : root.item.category == 1 ? @tr("Folders") : @tr("Files");
-    property <string> count-pad: (root.item.count < 10 ? "0" : "") + root.item.count;
     property <color> type-color: root.armed ? Tokens.danger : root.item.is-app || root.item.window-cmd >= 0 || root.item.sys-cmd >= 0 ? Tokens.type-app : root.item.is-dir ? Tokens.type-folder : Tokens.type-file;
     property <int> age-value: root.item.age-value;
     property <string> age-text: root.item.age-kind == 1 ? @tr("now") : root.item.age-kind == 2 ? @tr("{0} min ago", root.age-value) : root.item.age-kind == 3 ? @tr("{0} h ago", root.age-value) : root.item.age-kind == 4 ? @tr("yesterday") : root.item.age-kind == 5 ? @tr("{0} days", root.age-value) : root.item.age-kind == 6 ? Math.mod(root.age-value, 100) + " " + HistoryText.month(Math.floor(root.age-value / 100)) : root.item.age-kind == 7 ? HistoryText.month(Math.mod(root.age-value, 100)) + " " + Math.floor(root.age-value / 100) : "";
 
-    if root.item.header && Tokens.glass: GlassGroupHeader {
+    if root.item.header: GroupHeader {
         title: root.group-title;
         icon: Icons.category(root.item.category);
         count: root.item.category == 5 ? "" : root.item.total > root.item.count ? @tr("{0} of {1}", root.item.count, root.item.total) : "" + root.item.count;
-    }
-
-    if root.item.header && !Tokens.glass: HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 10px;
-        spacing: 10px;
-        HeaderIcon {
-            source: Icons.category(root.item.category);
-        }
-        Text {
-            text: root.group-title.to-uppercase() + " — " + (root.item.total > root.item.count ? @tr("{0} of {1}", root.count-pad, root.item.total).to-uppercase() : root.count-pad);
-            font-family: Tokens.mono-font;
-            font-size: Tokens.size-kicker;
-            font-weight: 500;
-            letter-spacing: Tokens.size-kicker * 0.06;
-            color: Tokens.muted;
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Rectangle {
-                height: 1px;
-                background: Tokens.border-2;
-            }
-        }
     }
 
     TouchArea {
@@ -698,7 +634,7 @@ component ResultItem inherits Rectangle {
                     border-color: Tokens.tag-ring;
                     tag-text := Text {
                         text: root.item.tag == 4 ? @tr("System") : root.item.tag == 3 ? @tr("Window") : root.item.tag == 2 ? @tr("Store") : @tr("App");
-                        font-size: 11px;
+                        font-size: Tokens.size-badge;
                         font-weight: 800;
                         color: Tokens.tag-ink;
                         vertical-alignment: center;
@@ -818,7 +754,6 @@ export component Popup inherits Window {
     in property <int> mask-action;
     // The favorites and suggestions of the empty popup are on the list.
     in property <bool> home;
-    in property <int> hour;
     // The title of the window the commands act on, for the header of their group.
     in property <string> window-title;
     // The index of the system command waiting for a second Enter, -1 when none.
@@ -1174,7 +1109,6 @@ export component Popup inherits Window {
                     x: 14px;
                     y: 2px;
                     width: parent.width - 28px;
-                    hour: root.hour;
                 }
 
                 if root.rows.length > 0 || root.mask-rows.length > 0: Rectangle {

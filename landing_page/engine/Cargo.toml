@@ -1,0 +1,26 @@
+[package]
+name = "tex-web"
+description = "O motor do Tex (calculadora, mascaras, geradores e comandos) para a landing page"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tex-calc = { path = "../../crates/tex-calc" }
+tex-mask = { path = "../../crates/tex-mask" }
+tex-index = { path = "../../crates/tex-index" }
+tex-platform = { path = "tex-platform" }
+jiff = { version = "0.2.38", default-features = false, features = ["std", "tzdb-bundle-always"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
+members = ["tex-platform"]

@@ -280,21 +280,21 @@ pub const MASCOT: Design = Design {
         size_search: 24.0,
         size_history_input: 18.0,
         size_title: 20.0,
-        size_banner: 17.0,
+        size_banner: 18.0,
         size_result: 15.0,
         size_tab: 15.0,
         size_label: 14.0,
-        size_check: 13.5,
+        size_check: 14.0,
         size_body: 13.0,
-        size_button: 12.5,
-        size_desc: 12.5,
+        size_button: 12.0,
+        size_desc: 12.0,
         size_path: 12.0,
-        size_meta: 11.5,
+        size_meta: 12.0,
         size_kicker: 11.0,
-        size_key: 10.5,
-        size_hero: 26.0,
+        size_key: 11.0,
+        size_hero: 24.0,
         size_question: 22.0,
-        size_badge: 10.0,
+        size_badge: 11.0,
         weight_search: 400,
         weight_result: 400,
     },
@@ -448,9 +448,41 @@ mod tests {
         assert_eq!(MASCOT.light.action_tint, 0xE6F2DC);
         assert_ne!(MASCOT.dark.action_tint, MASCOT.light.action_tint);
         assert_eq!(MASCOT.light.shadow, 0x000000);
-        assert_eq!(MASCOT.typography.size_hero, 26.0);
+        assert_eq!(MASCOT.typography.size_hero, 24.0);
         assert_eq!(MASCOT.typography.size_question, 22.0);
-        assert_eq!(MASCOT.typography.size_badge, 10.0);
+        assert_eq!(MASCOT.typography.size_badge, 11.0);
+    }
+
+    #[test]
+    fn text_sizes_are_whole_pixels() {
+        for design in DESIGNS {
+            let t = &design.typography;
+            let sizes = [
+                t.size_search,
+                t.size_history_input,
+                t.size_title,
+                t.size_banner,
+                t.size_result,
+                t.size_tab,
+                t.size_label,
+                t.size_check,
+                t.size_body,
+                t.size_button,
+                t.size_desc,
+                t.size_path,
+                t.size_meta,
+                t.size_kicker,
+                t.size_key,
+                t.size_hero,
+                t.size_question,
+                t.size_badge,
+            ];
+            assert!(
+                sizes.iter().all(|size| size.fract() == 0.0),
+                "{}: {sizes:?}",
+                design.id
+            );
+        }
     }
 
     #[test]
