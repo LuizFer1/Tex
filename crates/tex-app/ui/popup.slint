@@ -383,7 +383,7 @@ component CommandChip inherits Rectangle {
         }
         Text {
             text: root.word.to-lowercase();
-            font-size: 12px;
+            font-size: Tokens.size-meta;
             font-weight: 800;
             color: Tokens.tag-ink;
             vertical-alignment: center;
@@ -420,7 +420,7 @@ component HomeBanner inherits Rectangle {
         spacing: 3px;
         Text {
             text: @tr("Type a name, a sum or a command");
-            font-size: 16px;
+            font-size: Tokens.size-banner;
             font-weight: 800;
             color: Tokens.banner-ink;
             overflow: elide;
@@ -428,7 +428,7 @@ component HomeBanner inherits Rectangle {
         Text {
             text: @tr("generate cpf · clean · 15% of 320 · left half");
             font-family: Tokens.mono-font;
-            font-size: 12px;
+            font-size: Tokens.size-path;
             font-weight: 500;
             color: Tokens.banner-ink-2;
             overflow: elide;
@@ -634,7 +634,7 @@ component ResultItem inherits Rectangle {
                     border-color: Tokens.tag-ring;
                     tag-text := Text {
                         text: root.item.tag == 4 ? @tr("System") : root.item.tag == 3 ? @tr("Window") : root.item.tag == 2 ? @tr("Store") : @tr("App");
-                        font-size: 11px;
+                        font-size: Tokens.size-badge;
                         font-weight: 800;
                         color: Tokens.tag-ink;
                         vertical-alignment: center;

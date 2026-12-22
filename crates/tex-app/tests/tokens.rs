@@ -54,6 +54,50 @@ fn finds_color_literals() {
     assert!(color_literals("// see #12 and #section").is_empty());
 }
 
+/// The value of every `font-size:` that is written with a number of pixels.
+fn font_size_literals(source: &str) -> Vec<String> {
+    let source = without_comments(source);
+    let mut found = Vec::new();
+    for (start, _) in source.match_indices("font-size:") {
+        let rest = &source[start + "font-size:".len()..];
+        let value = rest[..rest.find(';').unwrap_or(rest.len())].trim();
+        let has_pixels = value
+            .match_indices("px")
+            .any(|(at, _)| value[..at].ends_with(|c: char| c.is_ascii_digit()));
+        if has_pixels {
+            found.push(value.to_string());
+        }
+    }
+    found
+}
+
+#[test]
+fn screens_take_text_sizes_only_from_tokens() {
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut files = Vec::new();
+    slint_files(&ui, &mut files);
+    for file in files {
+        let name = file.file_name().unwrap().to_str().unwrap();
+        if THEME_FILES.contains(&name) {
+            continue;
+        }
+        let literals = font_size_literals(&fs::read_to_string(&file).unwrap());
+        assert!(
+            literals.is_empty(),
+            "{name} has text sizes outside the tokens: {literals:?}"
+        );
+    }
+}
+
+#[test]
+fn finds_text_size_literals() {
+    assert_eq!(
+        font_size_literals("a { font-size: 12px; } b { font-size: Tokens.size-label - 2px; }"),
+        ["12px", "Tokens.size-label - 2px"]
+    );
+    assert!(font_size_literals("font-size: Tokens.size-label; // font-size: 9px;").is_empty());
+}
+
 fn without_comments(source: &str) -> String {
     source
         .lines()
