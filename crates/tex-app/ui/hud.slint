@@ -12,10 +12,11 @@ export component HudWindow inherits Window {
     height: 36px;
     width: root.pill-width;
 
-    // 0 text, 1 image
+    // 0 text, 1 image, 2 image left out of the history, 3 the next image will be
     in property <int> kind: 0;
     // Running while true: the pill lives for `lifetime`, then asks to be hidden.
     in-out property <bool> shown: false;
+    property <bool> warning: root.kind >= 2;
     out property <length> pill-width: 16px + 16px + 8px + label.preferred-width + 16px;
 
     callback expired();
@@ -37,12 +38,12 @@ export component HudWindow inherits Window {
             alignment: center;
             Icon {
                 width: 16px;
-                source: Icons.check;
-                tint: Tokens.type-app;
+                source: root.warning ? Icons.warning : Icons.check;
+                tint: root.warning ? Tokens.warn-on-ink : Tokens.type-app;
             }
         }
         label := Text {
-            text: root.kind == 1 ? @tr("Image copied") : @tr("Copied");
+            text: root.kind == 3 ? @tr("This capture will not be saved to the history") : root.kind == 2 ? @tr("Image copied, not saved to the history") : root.kind == 1 ? @tr("Image copied") : @tr("Copied");
             font-size: Tokens.size-label;
             font-weight: 600;
             color: Tokens.paper;

@@ -11,7 +11,7 @@ pub(super) fn strings(lines: Vec<String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(lines))
 }
 
-fn styled(markup: &str) -> StyledText {
+pub fn styled(markup: &str) -> StyledText {
     StyledText::from_markdown(markup).unwrap_or_else(|_| StyledText::from_plain_text(markup))
 }
 

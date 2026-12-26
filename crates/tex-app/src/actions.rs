@@ -68,7 +68,8 @@ pub struct RowFacts {
     pub favorite: bool,
     pub suggested: bool,
     pub window_cmd: bool,
-    pub sys_cmd: bool,
+    /// A system or a capture command, whose only action is to run.
+    pub runs: bool,
 }
 
 /// The index into the kit's labels for `action`: Favorite reads "Remove from favorites" once the
@@ -98,7 +99,7 @@ pub fn popup_actions(row: &RowFacts, enter_reveals: bool) -> Vec<Entry> {
     if row.window_cmd {
         return vec![entry(Action::Apply, 0)];
     }
-    if row.sys_cmd {
+    if row.runs {
         return vec![entry(Action::Run, 0)];
     }
     let mut list = Vec::new();
@@ -301,7 +302,7 @@ mod tests {
             ..file()
         };
         let system = RowFacts {
-            sys_cmd: true,
+            runs: true,
             ..file()
         };
         assert_eq!(actions(&popup_actions(&window, false)), [Action::Apply]);

@@ -19,6 +19,7 @@ export global Tokens {
     in property <color> control-off-2: #d9c58d;
     in property <color> warn: #f5a623;
     in property <color> warn-text: #9c6400;
+    in property <color> warn-on-ink: #f5a623;
     in property <color> danger: #d6452b;
     in property <color> danger-hover: #b3321b;
     in property <color> danger-bg: #fbe3dc;
@@ -115,4 +116,11 @@ export global Tokens {
     in property <image> art-banner: Artwork.mascot-banner;
     in property <image> art-welcome: Artwork.mascot-welcome;
     in property <image> art-done: Artwork.mascot-done;
+}
+
+/// How the controls of one window look: each window has its own copy of the globals.
+export global Controls {
+    // A softer edge on buttons, lists and fields, for a page with many of them.
+    in-out property <bool> soft;
+    out property <color> edge: self.soft ? Tokens.control-off : Tokens.ink;
 }

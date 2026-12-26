@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::iter;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -11,8 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tex_clipboard::{
     CaptureSettings, ClipFacts, Content, Decision, Detail, EditError, HistoryFilter, KEY_LEN, Key,
-    LastCopy, NewEntry, OpenError, Retention, Store, Summary, dib_to_rgba, encode_png, fits,
-    image_fingerprint, is_repeat, new_key, should_capture, text_fingerprint, thumbnail,
+    LastCopy, NewEntry, OpenError, Retention, Rgba, Store, Summary, dib_to_rgba, encode_png, fits,
+    image_fingerprint, is_repeat, keeps_screenshot, new_key, should_capture, text_fingerprint,
+    thumbnail,
 };
 use tex_platform::{Clip, ClipFormats, Payload, protect, unprotect};
 
@@ -21,6 +22,8 @@ pub const SEARCH_LIMIT: usize = 100;
 const THUMBNAIL_SIZE: u32 = 96;
 pub const DETAIL_CHARS: usize = 4_000;
 pub const DETAIL_SIDE: u32 = 1_600;
+/// The source the history shows for the pictures Tex takes.
+const TEX_SOURCE: &str = "Tex.exe";
 const DATABASE: &str = "clipboard.db";
 const KEY: &str = "clipboard.key";
 const HISTORY_FILES: [&str; 4] = [DATABASE, "clipboard.db-wal", "clipboard.db-shm", KEY];
@@ -35,6 +38,10 @@ pub struct ClientSettings {
 pub enum Command {
     Configure(ClientSettings),
     Captured(Clip),
+    /// A picture of the screen Tex took itself, as a DIB. Always answered with `Screenshot`.
+    Screenshot(Vec<u8>),
+    /// The capture rules left out the picture of a region capture Tex opened.
+    CaptureSkipped,
     Page {
         filter: HistoryFilter,
         before: Option<i64>,
@@ -80,6 +87,28 @@ pub enum Event {
     EditRefused(i64, EditError),
     Usage(u64),
     RecentText(Vec<(i64, String)>),
+    /// Whether the picture of the screen went into the history. For a region, which another
+    /// program copies, it only comes when it did not.
+    Screenshot(bool),
+}
+
+/// Until when the next copy, if it is a picture, is taken as the region capture Tex opened, in
+/// milliseconds. The program that copies it changes with the version of Windows, so it is not
+/// checked.
+#[derive(Clone, Default)]
+struct Expected(Arc<AtomicI64>);
+
+impl Expected {
+    const WAIT_MS: i64 = 20 * 1000;
+
+    fn start(&self, now: i64) {
+        self.0.store(now + Self::WAIT_MS, Ordering::SeqCst);
+    }
+
+    /// Whether a capture was expected; it no longer is.
+    fn take(&self, now: i64) -> bool {
+        now < self.0.swap(0, Ordering::SeqCst)
+    }
 }
 
 #[derive(Clone)]
@@ -87,6 +116,7 @@ pub struct ClipboardClient {
     commands: Sender<Command>,
     generation: Arc<AtomicU64>,
     capture: Arc<Mutex<CaptureSettings>>,
+    expected: Expected,
 }
 
 impl ClipboardClient {
@@ -99,14 +129,16 @@ impl ClipboardClient {
         let (commands, receiver) = mpsc::channel();
         let generation = Arc::new(AtomicU64::new(0));
         let capture = Arc::new(Mutex::new(settings.capture.clone()));
+        let expected = Expected::default();
         thread::spawn({
-            let generation = Arc::clone(&generation);
-            move || run(&receiver, &folder, settings, generation, &on_event)
+            let shared = (Arc::clone(&generation), expected.clone());
+            move || run(&receiver, &folder, settings, shared, &on_event)
         });
         Self {
             commands,
             generation,
             capture,
+            expected,
         }
     }
 
@@ -120,12 +152,26 @@ impl ClipboardClient {
         self.send(Command::Configure(settings));
     }
 
+    /// Tells that a region capture opens, so a picture that does not go into the history is
+    /// answered with `Screenshot(false)`.
+    pub fn expect_capture(&self) {
+        self.expected.start(now_ms());
+    }
+
     /// What the clipboard watcher should read for these formats under the current settings.
     pub fn wanted(&self, formats: &ClipFormats) -> Option<Payload> {
-        payload_for(
+        let payload = payload_for(
             formats,
             &self.capture.lock().unwrap_or_else(PoisonError::into_inner),
-        )
+        );
+        let copied = formats.text || formats.image || formats.from_tex;
+        if copied && payload != Some(Payload::Image) && self.expected.take(now_ms()) {
+            let skipped = payload.is_none() && formats.image && !formats.from_tex;
+            if skipped {
+                self.send(Command::CaptureSkipped);
+            }
+        }
+        payload
     }
 
     /// Starts a search and cancels the one running; returns its generation.
@@ -172,15 +218,23 @@ fn run(
     receiver: &Receiver<Command>,
     folder: &Path,
     settings: ClientSettings,
-    generation: Arc<AtomicU64>,
+    (generation, expected): (Arc<AtomicU64>, Expected),
     on_event: &dyn Fn(Event),
 ) {
     let store = match open_store(folder) {
         Ok(store) => store,
         Err(reason) => {
             on_event(Event::Unavailable(reason.clone()));
-            while receiver.recv().is_ok() {
+            while let Ok(command) = receiver.recv() {
                 on_event(Event::Unavailable(reason.clone()));
+                let missed = match command {
+                    Command::Screenshot(_) | Command::CaptureSkipped => true,
+                    Command::Captured(clip) => clip.dib.is_some() && expected.take(now_ms()),
+                    _ => false,
+                };
+                if missed {
+                    on_event(Event::Screenshot(false));
+                }
             }
             return;
         }
@@ -189,6 +243,7 @@ fn run(
         store,
         settings,
         generation,
+        expected,
         last_copy: None,
         search: None,
     };
@@ -228,6 +283,7 @@ struct Worker {
     store: Store,
     settings: ClientSettings,
     generation: Arc<AtomicU64>,
+    expected: Expected,
     last_copy: Option<LastCopy>,
     /// The generation and query of the last search run.
     search: Option<(u64, String)>,
@@ -251,6 +307,42 @@ impl Worker {
         }
         emit(Event::Usage(self.store.usage()?));
         Ok(())
+    }
+
+    fn add(
+        &mut self,
+        entry: &NewEntry,
+        fingerprint: u64,
+        source: Option<&str>,
+        emit: &dyn Fn(Event),
+    ) -> Result<(), Box<dyn Error>> {
+        let now = now_ms();
+        let summary = self.store.insert_from(entry, now, source)?;
+        self.last_copy = Some(LastCopy {
+            fingerprint,
+            copied_at: now,
+        });
+        let found = match &self.search {
+            Some((generation, query)) if *generation == self.generation.load(Ordering::SeqCst) => {
+                self.store.matches(summary.id, query)?
+            }
+            _ => false,
+        };
+        emit(Event::Added(summary, found));
+        Ok(())
+    }
+
+    /// Saves a picture of the screen; `false` when the settings leave it out or it is broken.
+    fn add_screenshot(&mut self, dib: &[u8], emit: &dyn Fn(Event)) -> Result<bool, Box<dyn Error>> {
+        if !keeps_screenshot(&self.settings.capture) {
+            return Ok(false);
+        }
+        let Some(image) = dib_to_rgba(dib) else {
+            return Ok(false);
+        };
+        let entry = image_entry(&image, encode_png(&image));
+        self.add(&entry, image_fingerprint(&image), Some(TEX_SOURCE), emit)?;
+        Ok(true)
     }
 
     fn changed(&self, id: i64, emit: &dyn Fn(Event)) -> Result<(), Box<dyn Error>> {
@@ -400,15 +492,18 @@ fn entry_from_clip(
             if !fits(png.len() as u64, settings) {
                 return None;
             }
-            let entry = NewEntry::Image {
-                thumbnail: encode_png(&thumbnail(&image, THUMBNAIL_SIZE)),
-                png,
-                width: image.width,
-                height: image.height,
-            };
-            Some((entry, fingerprint, source))
+            Some((image_entry(&image, png), fingerprint, source))
         }
         Decision::Skip(_) => None,
+    }
+}
+
+fn image_entry(image: &Rgba, png: Vec<u8>) -> NewEntry {
+    NewEntry::Image {
+        thumbnail: encode_png(&thumbnail(image, THUMBNAIL_SIZE)),
+        png,
+        width: image.width,
+        height: image.height,
     }
 }
 
@@ -434,26 +529,25 @@ fn apply(
         }
         Command::Captured(clip) => {
             let now = now_ms();
+            let region = clip.dib.is_some() && worker.expected.take(now);
             let Some((entry, fingerprint, source)) =
                 entry_from_clip(clip, &worker.settings.capture, worker.last_copy, now)
             else {
+                if region {
+                    emit(Event::Screenshot(false));
+                }
                 return Ok(());
             };
-            let summary = worker.store.insert_from(&entry, now, source.as_deref())?;
-            worker.last_copy = Some(LastCopy {
-                fingerprint,
-                copied_at: now,
-            });
-            let found = match &worker.search {
-                Some((generation, query))
-                    if *generation == worker.generation.load(Ordering::SeqCst) =>
-                {
-                    worker.store.matches(summary.id, query)?
-                }
-                _ => false,
-            };
-            emit(Event::Added(summary, found));
+            worker.add(&entry, fingerprint, source.as_deref(), emit)?;
             worker.retain(emit)?;
+        }
+        Command::CaptureSkipped => emit(Event::Screenshot(false)),
+        Command::Screenshot(dib) => {
+            let added = worker.add_screenshot(&dib, emit);
+            emit(Event::Screenshot(matches!(added, Ok(true))));
+            if added? {
+                worker.retain(emit)?;
+            }
         }
         Command::Page { filter, before } => {
             let rows = worker.store.page(filter, before, PAGE_SIZE)?;
@@ -603,6 +697,7 @@ mod tests {
             store: Store::open_in_memory(new_key()).unwrap(),
             settings,
             generation: Arc::default(),
+            expected: Expected::default(),
             last_copy: None,
             search: None,
         }
@@ -770,6 +865,7 @@ mod tests {
             commands,
             generation: Arc::default(),
             capture: Arc::new(Mutex::new(settings.capture)),
+            expected: Expected::default(),
         };
         (client, receiver)
     }
@@ -1005,6 +1101,121 @@ mod tests {
             panic!("image content expected");
         };
         assert_eq!(decode_png(&png), Some(image));
+    }
+
+    fn screenshot() -> Command {
+        Command::Screenshot(rgba_to_dib(&Rgba {
+            width: 40,
+            height: 20,
+            pixels: vec![90; 40 * 20 * 4],
+        }))
+    }
+
+    #[test]
+    fn a_screenshot_ignores_the_size_limit_and_the_ignored_apps() {
+        let mut settings = settings();
+        settings.capture.max_item_bytes = 1;
+        settings.capture.ignored_apps = vec!["Tex.exe".into()];
+        let mut worker = worker(settings);
+        for _ in 0..2 {
+            let events = run(&mut worker, screenshot());
+            assert!(events.contains(&Event::Screenshot(true)));
+            let id = added(&events)[0].id;
+            let detail = worker.store.detail(id, 10, 10).unwrap().unwrap();
+            assert_eq!(detail.source.as_deref(), Some("Tex.exe"));
+        }
+        assert_eq!(
+            worker
+                .store
+                .page(HistoryFilter::All, None, 10)
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_screenshot_left_out_of_the_history_says_so() {
+        let mut paused = settings();
+        paused.capture.paused = true;
+        let mut without_images = settings();
+        without_images.capture.capture_images = false;
+        for settings in [paused, without_images] {
+            assert_eq!(
+                run(&mut worker(settings), screenshot()),
+                [Event::Screenshot(false)]
+            );
+        }
+        let broken = Command::Screenshot(vec![0; 10]);
+        assert_eq!(
+            run(&mut worker(settings()), broken),
+            [Event::Screenshot(false)]
+        );
+    }
+
+    #[test]
+    fn a_region_capture_left_out_by_its_size_is_told_once() {
+        let mut settings = settings();
+        settings.capture.max_item_bytes = 1;
+        let mut worker = worker(settings);
+        let image = Rgba {
+            width: 2,
+            height: 2,
+            pixels: vec![9; 16],
+        };
+        let clip = Clip {
+            dib: Some(rgba_to_dib(&image)),
+            ..Clip::default()
+        };
+        let capture = || Command::Captured(clip.clone());
+        assert!(run(&mut worker, capture()).is_empty());
+        worker.expected.start(now_ms());
+        assert!(run(&mut worker, Command::Captured(text_clip("ab"))).is_empty());
+        assert_eq!(run(&mut worker, capture()), [Event::Screenshot(false)]);
+        assert!(run(&mut worker, capture()).is_empty());
+        worker.expected.start(now_ms() - Expected::WAIT_MS);
+        assert!(run(&mut worker, capture()).is_empty());
+        worker.settings.capture.max_item_bytes = MB;
+        worker.expected.start(now_ms());
+        let events = run(&mut worker, capture());
+        assert_eq!(added(&events).len(), 1);
+        assert!(!events.contains(&Event::Screenshot(false)));
+    }
+
+    #[test]
+    fn a_region_capture_the_rules_skip_is_told_once() {
+        let folder = Folder::new("expected");
+        let (sender, events) = std::sync::mpsc::channel();
+        let mut settings = settings();
+        settings.capture.ignored_apps = vec!["Snip.exe".into()];
+        let client = ClipboardClient::start(folder.0.clone(), settings, move |event| {
+            let _ = sender.send(event);
+        });
+        let formats = ClipFormats {
+            image: true,
+            owner_exe: Some("snip.exe".into()),
+            ..ClipFormats::default()
+        };
+        let timeout = std::time::Duration::from_secs(10);
+        assert_eq!(events.recv_timeout(timeout).unwrap(), Event::Usage(0));
+        assert_eq!(client.wanted(&formats), None);
+        client.expect_capture();
+        let text = ClipFormats {
+            text: true,
+            ..ClipFormats::default()
+        };
+        assert_eq!(client.wanted(&text), Some(Payload::Text));
+        assert_eq!(client.wanted(&formats), None);
+        client.expect_capture();
+        assert_eq!(client.wanted(&formats), None);
+        assert_eq!(client.wanted(&formats), None);
+        client.send(Command::Usage);
+        assert_eq!(
+            events.recv_timeout(timeout).unwrap(),
+            Event::Screenshot(false)
+        );
+        assert_eq!(events.recv_timeout(timeout).unwrap(), Event::Usage(0));
+        drop(client);
     }
 
     #[test]

@@ -53,6 +53,54 @@ def cover(image, width, height, x_ratio, y_ratio):
     return crop.resize((width, height), Image.LANCZOS)
 
 
+def cut_out(image, near=40, far=110):
+    """Makes the flat background clear, so the art sits on any color. Only what touches the border
+    goes; the pixels between the background and the drawing get the color of the drawing beside
+    them and a partial alpha."""
+    image = image.convert("RGB")
+    width, height = image.size
+    pixels = image.load()
+    background = pixels[0, 0]
+
+    def distance(a, b):
+        return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+    def around(x, y, reach):
+        for ny in range(max(0, y - reach), min(height, y + reach + 1)):
+            for nx in range(max(0, x - reach), min(width, x + reach + 1)):
+                yield nx, ny
+
+    clear = set()
+    edge = [(x, y) for x in range(width) for y in (0, height - 1)]
+    edge += [(x, y) for y in range(height) for x in (0, width - 1)]
+    while edge:
+        point = edge.pop()
+        x, y = point
+        if point in clear or not (0 <= x < width and 0 <= y < height):
+            continue
+        if distance(pixels[point], background) < near:
+            clear.add(point)
+            edge += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    border = {p for q in clear for p in around(*q, 2)} - clear
+    result = image.convert("RGBA")
+    target = result.load()
+    for point in clear:
+        target[point] = (*background, 0)
+    for point in border:
+        solid = [p for p in around(*point, 4) if p not in clear and p not in border]
+        if not solid:
+            continue
+        drawing = min(
+            (pixels[p] for p in solid),
+            key=lambda c: -distance(c, background),
+        )
+        reach = max(distance(drawing, background), far)
+        alpha = min(1.0, distance(pixels[point], background) / reach)
+        if alpha < 0.9:
+            target[point] = (*drawing, round(alpha * 255))
+    return result
+
+
 def main(source):
     source = Path(source)
     UI_ASSETS.mkdir(parents=True, exist_ok=True)
@@ -69,7 +117,7 @@ def main(source):
     clipboard = square(Image.open(source / "tex-clipboard.png").convert("RGB"), 0.3)
     clipboard.resize((264, 264), Image.LANCZOS).save(UI_ASSETS / "mascot-clipboard.png")
     banner = crop_ratio(Image.open(source / "tex-full.png").convert("RGB"), 132, 150, 0.12)
-    banner.resize((264, 300), Image.LANCZOS).save(UI_ASSETS / "mascot-banner.png")
+    cut_out(banner.resize((264, 300), Image.LANCZOS)).save(UI_ASSETS / "mascot-banner.png")
 
     # Onboarding side panel: 240 x 378 logical pixels (body height), at 2x.
     full = Image.open(source / "tex-full.png").convert("RGB")

@@ -1,0 +1,448 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons, Keycap, TextField, Toggle, Paragraph, Section, FocusRing } from "kit/kit.slint";
+import { CommandText } from "command-text.slint";
+
+// `command` is the position in the table of the row's group, and fx..fh the part of the work
+// area a window command takes, from 0 to 1.
+export struct CatalogRow {
+    title: string,
+    hint: string,
+    also: string,
+    confirms: bool,
+    command: int,
+    fx: float,
+    fy: float,
+    fw: float,
+    fh: float,
+}
+
+// `group` is results::Category::index: 5 window, 6 system, 7 text, 8 capture.
+export struct CatalogGroup {
+    group: int,
+    rows: [CatalogRow],
+}
+
+/// The groups whose list is unfolded.
+export struct CatalogOpen {
+    text: bool,
+    capture: bool,
+    system: bool,
+    window: bool,
+}
+
+component CommandIcon inherits Rectangle {
+    in property <int> group;
+    in property <CatalogRow> entry;
+
+    width: 30px;
+    height: 30px;
+    border-radius: Tokens.glass ? 8px : Tokens.radius-card;
+    background: Tokens.type-app.transparentize(0.9);
+    border-width: Tokens.border-control;
+    border-color: Tokens.type-app.transparentize(0.75);
+
+    if root.group == 5 && !Icons.to-display(root.entry.command): Rectangle {
+        width: 17px;
+        height: 13px;
+        border-radius: 2px;
+        border-width: 1px;
+        border-color: Tokens.muted;
+        Rectangle {
+            x: 2px + root.entry.fx * (parent.width - 4px);
+            y: 2px + root.entry.fy * (parent.height - 4px);
+            width: root.entry.fw * (parent.width - 4px);
+            height: root.entry.fh * (parent.height - 4px);
+            border-radius: 1px;
+            background: Tokens.type-app;
+        }
+    }
+    if root.group != 5 || Icons.to-display(root.entry.command): Icon {
+        width: 17px;
+        height: 17px;
+        source: root.group == 5 ? Icons.display-kind(root.entry.command) : root.group == 6 ? Icons.sys-kind(root.entry.command) : root.group == 7 ? Icons.text-kind(root.entry.command) : Icons.capture-kind(root.entry.command);
+        tint: Tokens.type-app;
+    }
+}
+
+component CommandLine inherits Rectangle {
+    in property <int> group;
+    in property <CatalogRow> entry;
+    in property <bool> off;
+
+    property <string> about: root.group == 7 ? CommandText.about(root.entry.command) : root.group == 8 ? CommandText.capture(root.entry.command, true) : "";
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Tokens.border-2;
+    }
+    HorizontalLayout {
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            CommandIcon {
+                opacity: root.off ? 0.5 : 1;
+                group: root.group;
+                entry: root.entry;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.entry.title;
+                    font-size: Tokens.size-label;
+                    font-weight: 600;
+                    color: root.off ? Tokens.muted : Tokens.ink;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.entry.hint;
+                    font-family: Tokens.mono-font;
+                    font-size: Tokens.size-meta;
+                    color: Tokens.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if root.about != "": Paragraph {
+                text: root.about;
+                ink: Tokens.ink-2;
+            }
+            if root.entry.also != "": Paragraph {
+                text: @tr("also: {0}", root.entry.also);
+            }
+        }
+        if root.entry.confirms: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 20px;
+                border-radius: 6px;
+                background: Tokens.danger-bg;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text {
+                        text: @tr("asks first");
+                        font-size: Tokens.size-badge;
+                        font-weight: 700;
+                        color: Tokens.ink;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The title of a group, which folds and unfolds its list.
+component GroupHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    in property <int> count;
+    in property <bool> open;
+    // Off while a filter keeps every group unfolded.
+    in property <bool> foldable;
+    callback clicked();
+
+    property <bool> keyboard;
+
+    height: content.preferred-height;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-expandable: root.foldable;
+    accessible-expanded: root.open;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    content := HorizontalLayout {
+        width: parent.width;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 14px;
+                height: 14px;
+                source: root.open ? Icons.caret-down : Icons.caret-right;
+                tint: touch.has-hover && root.foldable ? Tokens.ink : Tokens.muted;
+                visible: root.foldable;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.title;
+                    font-size: Tokens.size-tab;
+                    font-weight: 800;
+                    color: Tokens.ink;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.count;
+                    font-family: Tokens.mono-font;
+                    font-size: Tokens.size-meta;
+                    color: Tokens.muted;
+                    vertical-alignment: center;
+                }
+            }
+            Paragraph {
+                text: root.about;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.foldable;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.foldable;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            root.keyboard = reason == FocusReason.tab-navigation;
+        }
+    }
+
+    FocusRing {
+        show: focus.has-focus && root.keyboard;
+    }
+}
+
+/// Settings › Commands: every command of the popup in groups that unfold, the ones that can be
+/// turned off with their toggle. The groups come already filtered, and a filter unfolds them all.
+export component CommandCatalog inherits VerticalLayout {
+    in property <[CatalogGroup]> groups;
+    in-out property <string> filter;
+    in-out property <bool> windows;
+    in-out property <bool> system;
+    in-out property <bool> capture;
+    in-out property <CatalogOpen> open;
+    // Each change asks for the focus on the filter, and `wants-focus` asks for it at the start.
+    in property <int> focus-requests;
+    in property <bool> wants-focus;
+    in-out property <bool> in-filter;
+    callback edited();
+    callback filter-edited();
+    // An up or down arrow in the filter, which has one line and no use for it.
+    callback step(int);
+
+    function take-focus() {
+        field.focus();
+        root.in-filter = true;
+    }
+
+    changed focus-requests => {
+        root.take-focus();
+    }
+    init => {
+        if root.wants-focus {
+            root.take-focus();
+        }
+    }
+
+    pure function title(group: int) -> string {
+        return group == 5 ? @tr("Window") : group == 6 ? @tr("System") : group == 7 ? @tr("Text") : @tr("Screen capture");
+    }
+
+    pure function about(group: int) -> string {
+        if group == 5 {
+            return @tr("Arrange the window that was in front when Tex opened.");
+        }
+        if group == 6 {
+            return @tr("Lock, sleep, shut down, empty the recycle bin and more.");
+        }
+        if group == 7 {
+            return @tr("Work on what you type after the word.");
+        }
+        return @tr("Copy a picture of the screen.");
+    }
+
+    pure function on(group: int) -> bool {
+        return group == 5 ? root.windows : group == 6 ? root.system : group == 8 ? root.capture : true;
+    }
+
+    pure function unfolded(group: int) -> bool {
+        return root.filter != "" || (group == 5 ? root.open.window : group == 6 ? root.open.system : group == 7 ? root.open.text : root.open.capture);
+    }
+
+    function fold(group: int) {
+        if group == 5 {
+            root.open.window = !root.open.window;
+        } else if group == 6 {
+            root.open.system = !root.open.system;
+        } else if group == 7 {
+            root.open.text = !root.open.text;
+        } else {
+            root.open.capture = !root.open.capture;
+        }
+    }
+
+    HorizontalLayout {
+        padding-top: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Keycap {
+                text: ">";
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Paragraph {
+                text: @tr("Type > in Tex to see these commands there. The name or any of the other words listed here also finds each one, even with a small typo.");
+                font-size: Tokens.size-body;
+                ink: Tokens.ink-2;
+            }
+        }
+    }
+    VerticalLayout {
+        padding-top: 16px;
+        FocusScope {
+            height: 34px;
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            capture-key-pressed(event) => {
+                if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                    root.step(event.text == Key.UpArrow ? -1 : 1);
+                    return accept;
+                }
+                reject
+            }
+            field := TextField {
+                width: parent.width;
+                height: parent.height;
+                boxed: true;
+                ring: true;
+                before: 24px;
+                after: 26px;
+                font-size: Tokens.size-label;
+                placeholder: @tr("Filter commands");
+                text <=> root.filter;
+                changed has-focus => {
+                    root.in-filter = self.has-focus;
+                }
+                edited => {
+                    root.filter-edited();
+                }
+            }
+            Icon {
+                x: 10px;
+                width: 16px;
+                height: 16px;
+                source: Icons.search;
+                tint: Tokens.muted;
+            }
+            if root.filter != "": Rectangle {
+                x: parent.width - self.width - 5px;
+                width: 24px;
+                height: 24px;
+                border-radius: Tokens.radius-control;
+                background: clear.has-hover ? Tokens.border-2 : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Clear the filter");
+                accessible-action-default => {
+                    clear.clicked();
+                }
+                Icon {
+                    x: 5px;
+                    width: 14px;
+                    height: 14px;
+                    source: Icons.close;
+                    tint: clear.has-hover ? Tokens.ink : Tokens.muted;
+                }
+                clear := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.take-focus();
+                        root.filter = "";
+                        root.filter-edited();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.groups.length == 0: VerticalLayout {
+        padding-top: 32px;
+        padding-bottom: 32px;
+        spacing: 4px;
+        Text {
+            text: @tr("No command found");
+            font-size: Tokens.size-label;
+            font-weight: 700;
+            color: Tokens.ink;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Try another word, or clear the filter with Esc.");
+            font-size: Tokens.size-desc;
+            color: Tokens.muted;
+            horizontal-alignment: center;
+        }
+    }
+
+    for block in root.groups: Section {
+        HorizontalLayout {
+            spacing: 12px;
+            GroupHeader {
+                horizontal-stretch: 1;
+                title: root.title(block.group);
+                about: root.about(block.group);
+                count: block.rows.length;
+                open: root.unfolded(block.group);
+                foldable: root.filter == "";
+                clicked => {
+                    root.fold(block.group);
+                }
+            }
+            if block.group != 7: VerticalLayout {
+                alignment: center;
+                Toggle {
+                    label: root.title(block.group);
+                    checked: root.on(block.group);
+                    toggled => {
+                        if block.group == 5 {
+                            root.windows = self.checked;
+                        } else if block.group == 6 {
+                            root.system = self.checked;
+                        } else {
+                            root.capture = self.checked;
+                        }
+                        root.edited();
+                    }
+                }
+            }
+        }
+        for row in root.unfolded(block.group) ? block.rows : []: CommandLine {
+            group: block.group;
+            entry: row;
+            off: !root.on(block.group);
+        }
+    }
+}

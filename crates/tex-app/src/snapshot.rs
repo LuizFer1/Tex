@@ -14,23 +14,29 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tex_clipboard::{Rgba, encode_png};
 use tex_platform::{BinInfo, LocalTime};
 
+use crate::catalog::Available;
 use crate::favorites::Favorite;
 use crate::history::{day_starts_through, size_parts, when_parts};
 use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
 use crate::results::{
-    Row, file_icon, header_counts, home_rows, readable, short_path, with_commands, with_window,
+    Row, browse_rows, file_icon, header_counts, home_rows, initial_selection, readable, short_path,
+    with_commands,
 };
 use crate::settings::{DEFAULT_HISTORY_HOTKEY, DEFAULT_HOTKEY, Language, Settings};
 use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
-    Artwork, HistoryRow, HistoryWindow, HudWindow, KitPreview, MaskCard, MaskRow, Popup, ResultRow,
-    SettingsWindow, Tokens, actions, app, gen_cmd, mask_cmd,
+    Artwork, CatalogOpen, DriveRow, HistoryRow, HistoryWindow, HudWindow, KitPreview, MaskCard,
+    MaskRow, Popup, ResultRow, SettingsWindow, Tokens, actions, app, gen_cmd, hud, mask_cmd,
 };
 
 const HISTORY_HEIGHT: f32 = 560.0;
-const SETTINGS_WIDTH: f32 = 740.0;
+const SETTINGS_WIDTH: f32 = 880.0;
 const SETTINGS_HEIGHT: f32 = 690.0;
+/// The smallest the settings window gets, the same as its `min-width` and `min-height`.
+const SETTINGS_MIN: (f32, f32) = (720.0, 560.0);
+/// The smallest width, tall enough for a whole section of the settings without scrolling.
+const SETTINGS_FULL: (f32, f32) = (720.0, 2800.0);
 /// The snapshots draw with the animations off so the images do not depend on timing.
 const NO_MOTION: [u32; 2] = [0, 0];
 const ROUNDS: usize = 4;
@@ -112,7 +118,7 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(folder)?;
     slint::platform::set_platform(Box::new(Capture))?;
     app::apply_language(Language::PtBr);
-    let screens: [(&str, Screen); 16] = [
+    let screens: &[(&str, Screen)] = &[
         ("popup-busca", search_screen),
         ("popup-vazio", empty_screen),
         ("popup-acoes", actions_screen),
@@ -123,16 +129,85 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
         ("popup-janela", window_screen),
         ("popup-sistema", system_screen),
         ("popup-sistema-armado", armed_screen),
+        ("popup-captura", capture_screen),
+        ("popup-parcial", |design, dark| {
+            partial_screen(design, dark, 0)
+        }),
+        ("popup-parcial-rolado", |design, dark| {
+            partial_screen(design, dark, 8)
+        }),
+        ("popup-comandos", |design, dark| {
+            browse_screen(design, dark, "")
+        }),
+        ("popup-comandos-filtro", |design, dark| {
+            browse_screen(design, dark, "desl")
+        }),
+        ("popup-comandos-vazio", |design, dark| {
+            browse_screen(design, dark, "xyz")
+        }),
         ("historico", history_screen),
         ("historico-acoes", history_actions_screen),
         ("historico-imagens", history_images_screen),
-        ("hud", hud_screen),
-        ("config-geral", settings_screen),
+        ("hud", |design, dark| {
+            hud_screen(design, dark, hud::Message::Copied)
+        }),
+        ("hud-nao-sera-salva", |design, dark| {
+            hud_screen(design, dark, hud::Message::WillNotSave)
+        }),
+        ("hud-nao-salva", |design, dark| {
+            hud_screen(design, dark, hud::Message::ImageNotSaved)
+        }),
+        ("config-geral", |design, dark| {
+            settings_screen(design, dark, 0)
+        }),
+        ("config-busca", |design, dark| {
+            settings_screen(design, dark, 1)
+        }),
+        ("config-clipboard", |design, dark| {
+            settings_screen(design, dark, 2)
+        }),
+        ("config-comandos", |design, dark| {
+            settings_screen(design, dark, 3)
+        }),
+        ("config-mascaras", |design, dark| {
+            settings_screen(design, dark, 4)
+        }),
+        ("config-geradores", |design, dark| {
+            settings_screen(design, dark, 5)
+        }),
+        ("config-internet", |design, dark| {
+            settings_screen(design, dark, 6)
+        }),
+        ("config-comandos-aberto", |design, dark| {
+            catalog_open_screen(design, dark, (SETTINGS_WIDTH, SETTINGS_HEIGHT))
+        }),
+        ("config-comandos-filtro", catalog_filter_screen),
+        ("config-geral-min", |design, dark| {
+            settings_sized(design, dark, 0, SETTINGS_MIN)
+        }),
+        ("config-comandos-min", |design, dark| {
+            settings_sized(design, dark, 3, SETTINGS_MIN)
+        }),
+        ("config-mascaras-min", |design, dark| {
+            settings_sized(design, dark, 4, SETTINGS_MIN)
+        }),
+        ("config-geral-inteira", |design, dark| {
+            settings_sized(design, dark, 0, SETTINGS_FULL)
+        }),
+        ("config-busca-inteira", |design, dark| {
+            settings_sized(design, dark, 1, SETTINGS_FULL)
+        }),
+        ("config-clipboard-inteira", |design, dark| {
+            settings_sized(design, dark, 2, SETTINGS_FULL)
+        }),
+        ("config-comandos-inteira", |design, dark| {
+            catalog_open_screen(design, dark, SETTINGS_FULL)
+        }),
         ("kit-acoes", kit_screen),
     ];
     for design in theme::DESIGNS {
         for dark in [false, true] {
-            for (name, build) in &screens {
+            for (name, build) in screens {
                 let frame = build(design, dark)?;
                 let file = format!(
                     "{}-{}-{name}.png",
@@ -269,29 +344,18 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
         .zip(header_counts(rows))
         .enumerate()
         .map(|(index, (row, count))| match row {
-            Row::Header(category) => ResultRow {
-                header: true,
-                category: category.index(),
-                count: count as i32,
-                window_cmd: -1,
-                sys_cmd: -1,
-                ..Default::default()
-            },
-            Row::Window {
+            Row::Header(category) => crate::header_row(*category, count),
+            Row::Command {
                 command,
                 name,
                 hint,
-            } => crate::window_row(*command, name, hint),
-            Row::System {
-                command,
-                name,
-                hint,
+                ..
             } => {
                 let bin = BinInfo {
                     items: 23,
                     bytes: 1_288_490_189,
                 };
-                crate::sys_row(*command, name, hint, Some(bin), ',')
+                crate::command_row(*command, name, hint, Some(bin), ',')
             }
             Row::Item {
                 name,
@@ -311,9 +375,7 @@ fn result_model(rows: &[Row], favorites: &[&str], suggested: &[bool]) -> ModelRc
                 favorite: favorites.contains(&path.as_str()),
                 suggested: suggested.get(index).copied().unwrap_or(false),
                 tag: crate::result_tag(*is_app, path),
-                window_cmd: -1,
-                sys_cmd: -1,
-                ..Default::default()
+                ..crate::blank_row()
             },
         })
         .collect();
@@ -508,7 +570,7 @@ fn window_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
     popup.set_query("janela".into());
     popup.set_expanded(true);
     popup.set_window_title(crate::window_cmd::cut_title("Visual Studio Code").into());
-    let rows = with_window(Vec::new(), "janela", false, true);
+    let rows = with_commands(Vec::new(), "janela", false, Available::all(true));
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
     Ok(popup)
@@ -519,7 +581,7 @@ fn system_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     themed!(popup, design, dark);
     popup.set_query("sistema".into());
     popup.set_expanded(true);
-    let rows = with_commands(Vec::new(), "sistema", false, false, Some(true));
+    let rows = with_commands(Vec::new(), "sistema", false, Available::all(true));
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
     popup_frame(&popup, design)
@@ -546,10 +608,74 @@ fn armed_popup(design: &Design, dark: bool) -> Result<Popup, Box<dyn Error>> {
         item("como-desligar.md", "D:\\Notas\\2026", false, false),
         item("desligamento-jan.xlsx", "C:\\RH\\2026", false, false),
     ];
-    let rows = with_commands(rows, "desligar", false, false, Some(true));
+    let rows = with_commands(rows, "desligar", false, Available::all(true));
     popup.set_rows(result_model(&rows, &[], &[]));
     popup.set_selected(item_paths(&rows)[0] as i32);
     Ok(popup)
+}
+
+fn capture_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    popup.set_query("print".into());
+    popup.set_window_title("Visual Studio Code".into());
+    popup.set_expanded(true);
+    let rows = vec![
+        Row::Header(crate::results::Category::Files),
+        item("print-da-nota.png", "D:\\Fiscal\\2026", false, false),
+        item(
+            "printer-driver.exe",
+            "C:\\Users\\ana\\Downloads",
+            false,
+            false,
+        ),
+    ];
+    let rows = with_commands(rows, "print", false, Available::all(true));
+    popup.set_rows(result_model(&rows, &[], &[]));
+    popup.set_selected(item_paths(&rows)[0] as i32);
+    footer_status(&popup);
+    popup_frame(&popup, design)
+}
+
+fn partial_screen(design: &Design, dark: bool, more: usize) -> Result<Frame, Box<dyn Error>> {
+    popup_frame(&partial_popup(design, dark, more)?, design)
+}
+
+/// Commands found by the start of a word, above the files but not selected, with `more` other
+/// command rows before them.
+fn partial_popup(design: &Design, dark: bool, more: usize) -> Result<Popup, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+
+    popup.set_expanded(true);
+    let mut rows = vec![Row::Header(crate::results::Category::Files)];
+    rows.extend((1..=12).map(|n| item(&format!("tela-{n:02}.png"), "D:\\Fotos", false, false)));
+    let rows = with_commands(rows, "tela", false, Available::all(true));
+    popup.set_query("tela".into());
+    popup.set_window_title("Visual Studio Code".into());
+    let filler = with_commands(Vec::new(), "esquerda", false, Available::all(true));
+    let rows: Vec<Row> = filler.into_iter().take(more).chain(rows).collect();
+    popup.set_rows(result_model(&rows, &[], &[]));
+    let selected = initial_selection(&rows).map_or(-1, |index| index as i32);
+    popup.set_selected(selected);
+    footer_status(&popup);
+    Ok(popup)
+}
+
+fn browse_screen(design: &Design, dark: bool, term: &str) -> Result<Frame, Box<dyn Error>> {
+    let popup = Popup::new()?;
+    themed!(popup, design, dark);
+    let query = format!(">{term}");
+    popup.set_query(query.as_str().into());
+    popup.set_empty_query(query.into());
+    popup.set_browsing(true);
+    popup.set_expanded(true);
+    popup.set_window_title("Visual Studio Code".into());
+    let rows = browse_rows(term, false, Available::all(true));
+    popup.set_rows(result_model(&rows, &[], &[]));
+    popup.set_selected(initial_selection(&rows).map_or(-1, |index| index as i32));
+    footer_status(&popup);
+    popup_frame(&popup, design)
 }
 
 fn mask_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
@@ -880,8 +1006,9 @@ fn thumbnail_of(width: u32, height: u32, seed: u8) -> Image {
     })
 }
 
-fn hud_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+fn hud_screen(design: &Design, dark: bool, message: hud::Message) -> Result<Frame, Box<dyn Error>> {
     let hud = HudWindow::new()?;
+    hud.set_kind(message as i32);
     app::apply_language(Language::PtBr);
     crate::apply_design(
         &hud.global::<Tokens>(),
@@ -893,15 +1020,55 @@ fn hud_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
     render(&hud, || (hud.get_pill_width(), 36.0), None)
 }
 
-fn settings_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+fn settings_screen(design: &Design, dark: bool, tab: i32) -> Result<Frame, Box<dyn Error>> {
+    settings_sized(design, dark, tab, (SETTINGS_WIDTH, SETTINGS_HEIGHT))
+}
+
+fn settings_sized(
+    design: &Design,
+    dark: bool,
+    tab: i32,
+    size: (f32, f32),
+) -> Result<Frame, Box<dyn Error>> {
     let window = settings_window(design, dark)?;
+    window.set_current_tab(tab);
+    render(&window, || size, None)
+}
+
+fn catalog_open_screen(
+    design: &Design,
+    dark: bool,
+    size: (f32, f32),
+) -> Result<Frame, Box<dyn Error>> {
+    let window = settings_window(design, dark)?;
+    window.set_catalog_open(CatalogOpen {
+        text: true,
+        capture: true,
+        system: true,
+        window: true,
+    });
+    window.set_current_tab(3);
+    render(&window, || size, None)
+}
+
+fn catalog_filter_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let window = settings_window(design, dark)?;
+    let mut settings = Settings::default();
+    settings.search.system_commands = false;
+    window.set_system_commands(false);
+    window.set_current_tab(3);
+    slint::platform::update_timers_and_animations();
+    window.set_catalog_filter("desl".into());
+    crate::fill_catalog(&window, &settings, true);
     render(&window, || (SETTINGS_WIDTH, SETTINGS_HEIGHT), None)
 }
 
 fn settings_window(design: &Design, dark: bool) -> Result<SettingsWindow, Box<dyn Error>> {
     let window = SettingsWindow::new()?;
     themed!(window, design, dark);
-    let settings = Settings::default();
+    let mut settings = Settings::default();
+    settings.search.excluded_folders = vec!["D:\\Backups".into(), "C:\\Jogos\\Biblioteca".into()];
+    crate::fill_values(&window, &settings);
     let shortcut = Shortcut::parse(DEFAULT_HOTKEY).ok_or("default hotkey")?;
     let history = Shortcut::parse(DEFAULT_HISTORY_HOTKEY).ok_or("default history hotkey")?;
     window.set_version(env!("CARGO_PKG_VERSION").into());
@@ -917,10 +1084,21 @@ fn settings_window(design: &Design, dark: bool) -> Result<SettingsWindow, Box<dy
     window.set_start_with_windows(true);
     window.set_auto_update(true);
     window.set_update_state(2);
-    crate::fill_folders(&window, &settings);
-    crate::fill_ignored_apps(&window, &settings);
-    crate::fill_masks(&window, &settings);
-    crate::fill_generators(&window, &settings);
+    window.set_drives(ModelRc::new(VecModel::from(vec![
+        DriveRow {
+            letter: "C".into(),
+            state: 1,
+            percent: 100,
+            entries: "1.204.311".into(),
+            ..Default::default()
+        },
+        DriveRow {
+            letter: "D".into(),
+            percent: 42,
+            ..Default::default()
+        },
+    ])));
+    crate::fill_catalog(&window, &settings, true);
     Ok(window)
 }
 

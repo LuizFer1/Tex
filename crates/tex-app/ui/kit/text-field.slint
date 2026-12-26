@@ -1,4 +1,4 @@
-import { Tokens } from "../theme.slint";
+import { Tokens, Controls } from "../theme.slint";
 import { ScrollBar } from "scrollbar.slint";
 
 export component TextField inherits Rectangle {
@@ -12,6 +12,9 @@ export component TextField inherits Rectangle {
     in property <bool> invalid;
     // Paints the box in the action color while it has the focus.
     in property <bool> ring;
+    // Room kept inside the box for what is drawn over its ends.
+    in property <length> before;
+    in property <length> after;
     out property <bool> has-focus: input.has-focus;
     // Where the cursor and the other end of the selection are, in bytes of the text.
     out property <int> cursor-offset: input.cursor-position-byte-offset;
@@ -28,18 +31,18 @@ export component TextField inherits Rectangle {
     }
 
     property <length> pad: root.boxed ? 8px : 0px;
-    property <length> inner: root.width - 2 * root.pad;
+    property <length> inner: root.width - 2 * root.pad - root.before - root.after;
 
     forward-focus: input;
     min-height: root.font-size * 1.6;
     background: root.boxed ? Tokens.field : transparent;
     border-width: root.boxed ? Tokens.border-strong : 0px;
-    border-color: root.invalid ? Tokens.danger : root.ring && input.has-focus ? Tokens.action : Tokens.ink;
+    border-color: root.invalid ? Tokens.danger : input.has-focus ? (root.ring ? Tokens.action : Tokens.ink) : Controls.edge;
     border-radius: Tokens.radius-control;
     clip: true;
 
     if root.text == "": Text {
-        x: root.pad;
+        x: root.pad + root.before;
         width: root.inner;
         height: root.height;
         text: root.placeholder;
@@ -53,7 +56,7 @@ export component TextField inherits Rectangle {
     input := TextInput {
         property <length> computed-x;
         property <length> margin: 4px;
-        x: root.pad + min(0px, max(root.inner - self.width - self.text-cursor-width, self.computed-x));
+        x: root.pad + root.before + min(0px, max(root.inner - self.width - self.text-cursor-width, self.computed-x));
         width: max(root.inner - self.text-cursor-width, self.preferred-width);
         height: root.height;
         single-line: true;

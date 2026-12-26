@@ -49,13 +49,13 @@ msgid "By time"
 msgstr "Por tempo"
 
 msgid "Calculator in search"
-msgstr "Calculadora na pesquisa"
+msgstr "Calculadora na busca"
 
 msgid "Suggest most used apps"
 msgstr "Sugerir apps mais usados"
 
 msgid "Shows the apps you open most through Tex when the search is empty."
-msgstr "Mostra os apps que você mais abre pelo Tex quando a pesquisa está vazia."
+msgstr "Mostra os apps que você mais abre pelo Tex quando a busca está vazia."
 
 msgid "Suggestions"
 msgstr "Sugestões"
@@ -66,14 +66,14 @@ msgstr "Mostra o resultado de contas e conversões acima dos resultados."
 msgid "Cancel"
 msgstr "Cancelar"
 
-msgid "Capture"
-msgstr "Capturar"
+msgid "Save copies"
+msgstr "Salvar cópias"
 
 msgid "Categories shown"
 msgstr "Categorias exibidas"
 
 msgid "Choose a folder to ignore in search"
-msgstr "Escolha uma pasta para a pesquisa ignorar"
+msgstr "Escolha uma pasta para a busca ignorar"
 
 msgid "Choose an app to ignore"
 msgstr "Escolha um app para ignorar"
@@ -178,7 +178,7 @@ msgid "Indexed drives"
 msgstr "Unidades indexadas"
 
 msgid "Keep the last search for"
-msgstr "Manter a última pesquisa por"
+msgstr "Manter a última busca por"
 
 msgid "Language"
 msgstr "Idioma"
@@ -207,8 +207,8 @@ msgstr "Abrir"
 msgid "Password managers and other apps can mark what they copy as private. Tex does not detect passwords on its own."
 msgstr "Gerenciadores de senhas e outros apps podem marcar o que copiam como privado. O Tex não detecta senhas sozinho."
 
-msgid "Pause capture"
-msgstr "Pausar captura"
+msgid "Pause history"
+msgstr "Pausar histórico"
 
 msgid "Popup monitor"
 msgstr "Monitor do popup"
@@ -231,17 +231,17 @@ msgstr "Renomear"
 msgid "Respect apps that ask not to be saved"
 msgstr "Respeitar apps que pedem para não guardar"
 
-msgid "Resume capture"
-msgstr "Retomar captura"
+msgid "Resume history"
+msgstr "Retomar histórico"
 
 msgid "Save"
 msgstr "Salvar"
 
 msgid "Search service is not running."
-msgstr "O serviço de pesquisa não está rodando."
+msgstr "O serviço de busca não está rodando."
 
 msgid "Search"
-msgstr "Pesquisa"
+msgstr "Busca"
 
 msgid "Settings"
 msgstr "Configurações"
@@ -309,11 +309,11 @@ msgstr "Clássico"
 msgid "New"
 msgstr "Novo"
 
-msgid "The look you know: cream paper, green and the \"tex —\" tab at the top of the window."
-msgstr "O visual de sempre: papel creme, verde e a aba «tex —» no alto da janela."
+msgid "The look you know, in cream and green."
+msgstr "O visual de sempre, em creme e verde."
 
-msgid "The same Tex in glass: translucent cream and honey, soft corners, an action footer and the usual green."
-msgstr "O mesmo Tex em vidro: creme e mel translúcidos, cantos macios, rodapé de ações e o verde de sempre."
+msgid "Cream and honey glass, soft corners."
+msgstr "Vidro em creme e mel, cantos macios."
 
 msgid "Too large to save"
 msgstr "Grande demais para salvar"
@@ -358,7 +358,7 @@ msgid "Record"
 msgstr "Gravar"
 
 msgid "tex — search"
-msgstr "tex — pesquisa"
+msgstr "tex — busca"
 
 msgid "type to search"
 msgstr "digite para buscar"
@@ -373,7 +373,7 @@ msgid "generator name and quantity"
 msgstr "nome do gerador e quantidade"
 
 msgid "search service stopped"
-msgstr "serviço de pesquisa parado"
+msgstr "serviço de busca parado"
 
 msgid "indexing {0}"
 msgstr "indexando {0}"
@@ -402,8 +402,8 @@ msgstr "tex — clipboard"
 msgid "search history"
 msgstr "buscar no histórico"
 
-msgid "Recording"
-msgstr "Gravando"
+msgid "Saving"
+msgstr "Salvando"
 
 msgid "Paused"
 msgstr "Pausado"
@@ -465,8 +465,8 @@ msgstr "nada por aqui."
 msgid "Mark entries with the star to keep them here."
 msgstr "Marque itens com a estrela para guardá-los aqui."
 
-msgid "Capture is paused. Resume it with the Paused button."
-msgstr "A captura está pausada. Retome pelo botão Pausado."
+msgid "The history is paused. Resume it with the Paused button."
+msgstr "O histórico está pausado. Retome pelo botão Pausado."
 
 msgid "Copy anything and I'll keep it here."
 msgstr "Copie qualquer coisa e eu guardo aqui."
@@ -492,11 +492,11 @@ msgstr "Fechar"
 msgid "Hi! I keep what you copy and find what you look for."
 msgstr "Oi! Eu guardo o que você copia e acho o que você procura."
 
-msgid "{0} searches · {1} opens the history · capture on"
-msgstr "{0} pesquisa · {1} abre o histórico · captura ligada"
+msgid "{0} searches · {1} opens the clipboard · history on"
+msgstr "{0} busca · {1} abre o clipboard · histórico ligado"
 
-msgid "{0} searches · {1} opens the history · capture paused"
-msgstr "{0} pesquisa · {1} abre o histórico · captura pausada"
+msgid "{0} searches · {1} opens the clipboard · history paused"
+msgstr "{0} busca · {1} abre o clipboard · histórico pausado"
 
 msgid "Appearance"
 msgstr "Aparência"
@@ -520,7 +520,7 @@ msgid "indexing {0}%"
 msgstr "indexando {0}%"
 
 msgid "Folders left out of the search"
-msgstr "Pastas que ficam fora da pesquisa"
+msgstr "Pastas que ficam fora da busca"
 
 msgid "+ Add"
 msgstr "+ Adicionar"
@@ -574,7 +574,7 @@ msgid "Following the system is also available in Settings › General."
 msgstr "Seguir o sistema também está disponível em Configurações › Geral."
 
 msgid "Also open search with the Windows key?"
-msgstr "Abrir a pesquisa também com a tecla Windows?"
+msgstr "Abrir a busca também com a tecla Windows?"
 
 msgid "Yes, {0} or Win"
 msgstr "Sim, {0} ou Win"
@@ -688,7 +688,7 @@ msgid "Finish"
 msgstr "Concluir"
 
 msgid "Open search"
-msgstr "Abrir a pesquisa"
+msgstr "Abrir a busca"
 
 msgid "Updates"
 msgstr "Atualizações"
@@ -1065,8 +1065,11 @@ msgstr "pressione o novo atalho · esc cancela"
 msgid "enter saves · esc cancels"
 msgstr "enter salva · esc cancela"
 
-msgid "ctrl tab switches tabs · esc closes"
-msgstr "ctrl tab troca de aba · esc fecha"
+msgid "↑↓ or ctrl tab switches sections · esc closes"
+msgstr "↑↓ ou ctrl tab troca de seção · esc fecha"
+
+msgid "ctrl tab switches sections · esc closes"
+msgstr "ctrl tab troca de seção · esc fecha"
 
 msgid "At least one option always stays on."
 msgstr "Pelo menos uma opção fica sempre ligada."
@@ -1090,7 +1093,7 @@ msgid "usage history cleared"
 msgstr "histórico de uso limpo"
 
 msgid "What is searched"
-msgstr "O que entra na pesquisa"
+msgstr "O que entra na busca"
 
 msgid "Remove"
 msgstr "Remover"
@@ -1101,8 +1104,8 @@ msgstr "falhou"
 msgid "History"
 msgstr "Histórico"
 
-msgid "What to capture"
-msgstr "O que capturar"
+msgid "What to save"
+msgstr "O que salvar"
 
 msgid "Larger copies are not saved."
 msgstr "Cópias maiores não são salvas."
@@ -1113,8 +1116,8 @@ msgstr "histórico limpo"
 msgid "Available masks"
 msgstr "Máscaras disponíveis"
 
-msgid "Type clean or maskup in the search to take a mask off a text or to put one on. In the clipboard history, Ctrl+M does it with the selected entry."
-msgstr "Digite limpar ou formatar na pesquisa para tirar a máscara de um texto ou aplicar uma. No histórico do clipboard, Ctrl+M faz isso com o item selecionado."
+msgid "Type **clean** or **maskup** in the search to take a mask off a text or to put one on. In the clipboard history, Ctrl+M does it with the selected entry."
+msgstr "Digite **limpar** ou **formatar** na busca para tirar a máscara de um texto ou aplicar uma. No histórico do clipboard, Ctrl+M faz isso com o item selecionado."
 
 msgid "Delete this mask?"
 msgstr "Excluir esta máscara?"
@@ -1149,8 +1152,8 @@ msgstr "Fora de uso: {0}"
 msgid "Available generators"
 msgstr "Geradores disponíveis"
 
-msgid "Type {0} in the search to generate a value. A number after the name generates several, like {1}."
-msgstr "Digite {0} na pesquisa para gerar um valor. Um número depois do nome gera vários, como {1}."
+msgid "Type **{0}** in the search to generate a value. A number after the name generates several, like **{1}**."
+msgstr "Digite **{0}** na busca para gerar um valor. Um número depois do nome gera vários, como **{1}**."
 
 msgid "What it generates"
 msgstr "O que gera"
@@ -1269,12 +1272,6 @@ msgstr "Janela"
 msgid "Could not move this window"
 msgstr "Não foi possível mover esta janela"
 
-msgid "Window commands"
-msgstr "Comandos de janela"
-
-msgid "Type left half, maximize… to arrange the window that was in front."
-msgstr "Digite metade esquerda, maximizar… para arrumar a janela que estava na frente."
-
 msgid "Press Enter again to sign out"
 msgstr "Pressione Enter de novo para sair da conta"
 
@@ -1302,12 +1299,6 @@ msgstr "A lixeira já está vazia"
 msgid "Could not run this command"
 msgstr "Não foi possível executar este comando"
 
-msgid "System commands"
-msgstr "Comandos do sistema"
-
-msgid "Type lock, sleep, empty recycle bin… in Tex."
-msgstr "Digite bloquear, suspender, esvaziar lixeira… no Tex."
-
 msgid "Copied from"
 msgstr "Copiado de"
 
@@ -1334,3 +1325,99 @@ msgstr "Copiado"
 
 msgid "Image copied"
 msgstr "Imagem copiada"
+
+msgid "Image copied, not saved to the history"
+msgstr "Imagem copiada, mas não salva no histórico"
+
+msgid "Commands"
+msgstr "Comandos"
+
+msgid "takes the mask off a text"
+msgstr "tira a máscara de um texto"
+
+msgid "puts a mask on a text"
+msgstr "aplica uma máscara em um texto"
+
+msgid "CPF, CNPJ, password and more"
+msgstr "CPF, CNPJ, senha e outros"
+
+msgid "Type > to see the commands"
+msgstr "Digite > para ver os comandos"
+
+msgid "Could not capture the screen"
+msgstr "Não foi possível capturar a tela"
+
+msgid "Leave only > to see every command"
+msgstr "Deixe só o > para ver todos os comandos"
+
+msgid "also: {0}"
+msgstr "também: {0}"
+
+msgid "asks first"
+msgstr "pede confirmação"
+
+msgid "Arrange the window that was in front when Tex opened."
+msgstr "Arrumam a janela que estava na frente quando o Tex abriu."
+
+msgid "Lock, sleep, shut down, empty the recycle bin and more."
+msgstr "Bloquear, suspender, desligar, esvaziar a lixeira e mais."
+
+msgid "Work on what you type after the word."
+msgstr "Trabalham com o que você digita depois da palavra."
+
+msgid "Copy a picture of the screen."
+msgstr "Copiam uma imagem da tela."
+
+msgid "Type > in Tex to see these commands there. The name or any of the other words listed here also finds each one, even with a small typo."
+msgstr "Digite > no Tex para ver estes comandos lá. O nome ou qualquer uma das outras palavras listadas aqui também encontra cada um, mesmo com um pequeno erro de digitação."
+
+msgid "Filter commands"
+msgstr "Filtrar comandos"
+
+msgid "No command found"
+msgstr "Nenhum comando encontrado"
+
+msgid "Try another word, or clear the filter with Esc."
+msgstr "Tente outra palavra ou limpe o filtro com Esc."
+
+msgid "Screen capture"
+msgstr "Captura de tela"
+
+msgid "This capture will not be saved to the history"
+msgstr "Esta captura não será salva no histórico"
+
+msgid "esc cancels"
+msgstr "esc cancela"
+
+msgid "↑↓ scrolls · esc clears the filter"
+msgstr "↑↓ rola · esc limpa o filtro"
+
+msgid "↑↓ scrolls · ctrl tab switches sections · esc closes"
+msgstr "↑↓ rola · ctrl tab troca de seção · esc fecha"
+
+msgid "Clear the filter"
+msgstr "Limpar o filtro"
+
+msgid "region or window"
+msgstr "região ou janela"
+
+msgid "esc clears the filter"
+msgstr "esc limpa o filtro"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Edit {0}"
+msgstr "Editar {0}"
+
+msgid "Delete {0}"
+msgstr "Excluir {0}"
+
+msgid "the monitor of the window in use"
+msgstr "o monitor da janela em uso"
+
+msgid "the monitor Tex opened on"
+msgstr "o monitor onde o Tex abriu"
+
+msgid "in one picture"
+msgstr "em uma imagem só"

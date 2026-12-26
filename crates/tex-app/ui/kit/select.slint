@@ -1,4 +1,4 @@
-import { Tokens } from "../theme.slint";
+import { Tokens, Controls } from "../theme.slint";
 import { FocusRing } from "focus.slint";
 import { Icon, Icons } from "icon.slint";
 
@@ -23,7 +23,7 @@ export component Select inherits Rectangle {
     horizontal-stretch: 0;
     background: Tokens.field;
     border-width: Tokens.border-control;
-    border-color: Tokens.ink;
+    border-color: focus.has-focus ? Tokens.ink : Controls.edge;
     border-radius: Tokens.radius-control;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: combobox;

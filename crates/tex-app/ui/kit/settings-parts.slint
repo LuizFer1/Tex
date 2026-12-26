@@ -31,25 +31,64 @@ export component Paragraph inherits Rectangle {
     }
 }
 
+/// Markdown turned into styled text, which only Rust can do with a translated text.
+export global Markup {
+    pure callback parse(string) -> styled-text;
+}
+
+/// A [`Paragraph`] whose words between ** are what the user types.
+component MarkedParagraph inherits Rectangle {
+    in property <string> text;
+    height: label.preferred-height;
+    label := StyledText {
+        x: 0px;
+        width: parent.width;
+        text: Markup.parse(root.text);
+        default-color: Tokens.muted;
+        default-font-size: Tokens.size-desc;
+    }
+}
+
+/// A titled group of settings: its rows sit in a card. `plain` drops the card, for a content that
+/// draws its own box. `marked` is a description with the words to type between **.
 export component Section inherits VerticalLayout {
     in property <string> title;
     in property <string> description;
-    in property <bool> first;
-    padding-top: root.first ? 22px : 28px;
-    spacing: 0px;
-    Kicker {
+    in property <string> marked;
+    in property <bool> plain;
+    padding-top: root.title != "" ? 24px : 14px;
+    if root.title != "": Text {
         text: root.title;
+        font-size: Tokens.size-label;
+        font-weight: 800;
+        color: Tokens.ink;
     }
     if root.description != "": VerticalLayout {
-        padding-top: 8px;
+        padding-top: 4px;
         Paragraph {
             text: root.description;
         }
     }
-    Rectangle {
-        height: root.description != "" ? 12px : 6px;
+    if root.marked != "": VerticalLayout {
+        padding-top: 4px;
+        MarkedParagraph {
+            text: root.marked;
+        }
     }
-    @children
+    if root.title != "": Rectangle {
+        height: 10px;
+    }
+    Rectangle {
+        background: root.plain ? transparent : Tokens.field;
+        border-width: root.plain ? 0px : Tokens.border-control;
+        border-color: Tokens.border;
+        border-radius: Tokens.radius-window;
+        VerticalLayout {
+            padding-left: root.plain ? 0px : 16px;
+            padding-right: root.plain ? 0px : 16px;
+            @children
+        }
+    }
 }
 
 export component SettingRow inherits Rectangle {
@@ -68,17 +107,13 @@ export component SettingRow inherits Rectangle {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 3px;
-                Text {
+                Paragraph {
                     text: root.label;
                     font-size: Tokens.size-label;
-                    color: Tokens.ink;
-                    wrap: word-wrap;
+                    ink: Tokens.ink;
                 }
-                if root.description != "": Text {
+                if root.description != "": Paragraph {
                     text: root.description;
-                    font-size: Tokens.size-desc;
-                    color: Tokens.muted;
-                    wrap: word-wrap;
                 }
             }
             HorizontalLayout {
@@ -90,11 +125,9 @@ export component SettingRow inherits Rectangle {
                 }
             }
         }
-        if root.error != "": Text {
+        if root.error != "": Paragraph {
             text: root.error;
-            font-size: Tokens.size-desc;
-            color: Tokens.danger;
-            wrap: word-wrap;
+            ink: Tokens.danger;
         }
     }
 
@@ -245,21 +278,17 @@ export component Notice inherits Rectangle {
     }
 }
 
+/// The paths under a `SettingRow` of the same card, one per line.
 export component PathList inherits Rectangle {
     in property <[StandardListViewItem]> items;
     in property <string> empty-text;
     in property <string> remove-text;
     callback remove(int);
 
-    background: Tokens.field;
-    border-width: Tokens.border-control;
-    border-color: Tokens.border;
-    border-radius: Tokens.radius-control;
-
     VerticalLayout {
+        padding-bottom: 8px;
         if root.items.length == 0: HorizontalLayout {
-            padding-left: 12px;
-            height: 36px;
+            height: 30px;
             Text {
                 text: root.empty-text;
                 font-family: Tokens.mono-font;
@@ -270,14 +299,12 @@ export component PathList inherits Rectangle {
         }
         for item[index] in root.items: Rectangle {
             height: 34px;
-            if index > 0: Rectangle {
+            Rectangle {
                 y: 0px;
                 height: 1px;
                 background: Tokens.border-2;
             }
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 8px;
                 spacing: 8px;
                 Text {
                     text: item.text;

@@ -9,6 +9,10 @@ export component OptionCard inherits Rectangle {
     in property <string> badge;
     in property <string> description;
     in property <color> preview-background: root.selected ? Tokens.action-tint : Tokens.paper-2;
+    // Puts a small preview beside the texts instead of a wide one above them.
+    in property <bool> compact;
+    in property <length> preview-height: root.compact ? 60px : 110px;
+    property <length> preview-width: 96px;
     callback picked();
 
     property <bool> keyboard;
@@ -42,28 +46,31 @@ export component OptionCard inherits Rectangle {
         }
     }
 
-    VerticalLayout {
-        padding-top: 10px;
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-bottom: 14px;
-        spacing: 12px;
-
-        Rectangle {
-            height: 110px;
-            border-radius: Tokens.radius-card;
-            background: root.preview-background;
-            animate background {
-                duration: Tokens.motion-fast;
-                easing: cubic-bezier(0.2, 0, 0, 1);
-            }
-            @children
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: root.compact ? root.preview-width : parent.width - 20px;
+        height: root.preview-height;
+        border-radius: Tokens.radius-card;
+        background: root.preview-background;
+        animate background {
+            duration: Tokens.motion-fast;
+            easing: cubic-bezier(0.2, 0, 0, 1);
         }
+        @children
+    }
+
+    VerticalLayout {
+        padding-top: root.compact ? 10px : root.preview-height + 22px;
+        padding-left: root.compact ? root.preview-width + 22px : 10px;
+        padding-right: 10px;
+        padding-bottom: root.compact ? 10px : 14px;
+        spacing: root.compact ? 4px : 12px;
 
         HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 10px;
+            padding-left: root.compact ? 0px : 4px;
+            padding-right: root.compact ? 0px : 4px;
+            spacing: root.compact ? 7px : 10px;
 
             VerticalLayout {
                 alignment: center;
@@ -121,9 +128,16 @@ export component OptionCard inherits Rectangle {
             }
         }
 
-        if root.description != "": Paragraph {
-            text: root.description;
-            font-size: Tokens.size-desc;
+        if root.description != "": VerticalLayout {
+            min-height: root.compact ? 36px : 0px;
+            vertical-stretch: 1;
+            Paragraph {
+                text: root.description;
+                font-size: Tokens.size-desc;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
         }
     }
 

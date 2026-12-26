@@ -522,7 +522,7 @@ export component HistoryWindow inherits Window {
                     border-width: Tokens.border-strong;
                     border-color: root.paused ? Tokens.warn : Tokens.control-off;
                     accessible-role: button;
-                    accessible-label: root.paused ? @tr("Paused") : @tr("Recording");
+                    accessible-label: root.paused ? @tr("Paused") : @tr("Saving");
                     HorizontalLayout {
                         padding-left: 9px;
                         padding-right: 10px;
@@ -536,7 +536,7 @@ export component HistoryWindow inherits Window {
                             }
                         }
                         Text {
-                            text: root.paused ? @tr("Paused") : @tr("Recording");
+                            text: root.paused ? @tr("Paused") : @tr("Saving");
                             font-size: Tokens.size-meta;
                             font-weight: 700;
                             color: root.paused ? Tokens.warn-text : Tokens.ink-2;
@@ -1062,7 +1062,7 @@ export component HistoryWindow inherits Window {
                     height: parent.height;
                     art: Tokens.art-clipboard;
                     title: root.unavailable != "" ? @tr("Clipboard history unavailable: {0}", root.unavailable) : root.query != "" ? @tr("nothing for “{0}”", root.query) : @tr("nothing here.");
-                    hint: root.unavailable != "" || root.query != "" ? "" : root.filter == 1 ? @tr("Mark entries with the star to keep them here.") : root.paused ? @tr("Capture is paused. Resume it with the Paused button.") : @tr("Copy anything and I'll keep it here.");
+                    hint: root.unavailable != "" || root.query != "" ? "" : root.filter == 1 ? @tr("Mark entries with the star to keep them here.") : root.paused ? @tr("The history is paused. Resume it with the Paused button.") : @tr("Copy anything and I'll keep it here.");
                 }
 
                 if root.panel-open: ActionPanel {

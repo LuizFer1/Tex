@@ -52,6 +52,8 @@ pub struct AppState {
     pub mask_seed: Option<String>,
     /// The work area the popup or the history last opened on, where the copy notice goes.
     pub hud_area: Option<tex_platform::WorkArea>,
+    /// Whether the user already read that region captures are not saved, since they last were.
+    pub capture_warned: bool,
     pub mask_seed_text: Option<String>,
     pub gen_cache: Option<(crate::gen_cmd::Key, Vec<String>)>,
     hotkeys: GlobalHotKeyManager,
@@ -122,6 +124,7 @@ impl AppState {
             mask_copy: None,
             mask_seed: None,
             hud_area: None,
+            capture_warned: false,
             mask_seed_text: None,
             gen_cache: None,
             hotkeys,

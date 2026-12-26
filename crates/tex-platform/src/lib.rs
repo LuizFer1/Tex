@@ -12,7 +12,7 @@ mod clipboard;
 #[cfg(windows)]
 pub use clipboard::{
     Clip, ClipFormats, ClipboardWatcher, Payload, foreground_window, paste_into, write_image,
-    write_text,
+    write_screenshot, write_text,
 };
 #[cfg(windows)]
 mod dpapi;
@@ -34,6 +34,10 @@ pub use icon::{IconPixels, app_icon, init_icon_thread};
 mod folder;
 #[cfg(windows)]
 pub use folder::pick_folder;
+#[cfg(windows)]
+mod screen;
+#[cfg(windows)]
+pub use screen::{capture_all_monitors, capture_monitor, set_transitions, wait_for_compositor};
 #[cfg(windows)]
 mod store;
 #[cfg(windows)]

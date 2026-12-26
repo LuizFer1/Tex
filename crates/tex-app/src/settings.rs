@@ -64,6 +64,7 @@ pub struct Search {
     pub suggestions: bool,
     pub window_commands: bool,
     pub system_commands: bool,
+    pub capture_commands: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -201,6 +202,7 @@ impl Default for Search {
             suggestions: true,
             window_commands: true,
             system_commands: true,
+            capture_commands: true,
         }
     }
 }
@@ -348,6 +350,7 @@ impl Settings {
                 suggestions: field(search, "suggestions").unwrap_or(s.suggestions),
                 window_commands: field(search, "window_commands").unwrap_or(s.window_commands),
                 system_commands: field(search, "system_commands").unwrap_or(s.system_commands),
+                capture_commands: field(search, "capture_commands").unwrap_or(s.capture_commands),
             },
             clipboard: Clipboard {
                 hotkey: field(clipboard, "hotkey").unwrap_or(c.hotkey),
@@ -807,6 +810,19 @@ calculator = false
         assert!(settings.search.window_commands);
         let saved = Settings::from_toml(&settings.to_toml()).unwrap();
         assert!(!saved.search.system_commands);
+    }
+
+    #[test]
+    fn capture_commands_are_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().search.capture_commands);
+        assert!(Settings::from_toml("").unwrap().search.capture_commands);
+        let settings = Settings::from_toml("[search]\ncapture_commands = false\n").unwrap();
+        assert!(!settings.search.capture_commands);
+        assert!(settings.search.system_commands);
+        let saved = Settings::from_toml(&settings.to_toml()).unwrap();
+        assert!(!saved.search.capture_commands);
+        let bad = Settings::from_toml("[search]\ncapture_commands = 3\n").unwrap();
+        assert!(bad.search.capture_commands);
     }
 
     #[test]

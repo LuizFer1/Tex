@@ -3,9 +3,10 @@ use tex_platform::{LocalTime, StoreApp};
 
 use crate::history::days_since_epoch;
 
+use crate::catalog::{self, Available, Command, Found};
+use crate::cmd_match::{Match, Query};
 use crate::favorites::Favorite;
 use crate::store::display_name;
-use crate::{sys_cmd, window_cmd};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -16,6 +17,10 @@ pub enum Category {
     Suggestions,
     Window,
     System,
+    Text,
+    Capture,
+    /// The commands of any group that did not match in full.
+    Commands,
 }
 
 impl Category {
@@ -28,6 +33,9 @@ impl Category {
             Category::Suggestions => 4,
             Category::Window => 5,
             Category::System => 6,
+            Category::Text => 7,
+            Category::Capture => 8,
+            Category::Commands => 9,
         }
     }
 }
@@ -42,18 +50,36 @@ pub enum Row {
         is_dir: bool,
         is_app: bool,
     },
-    /// A window command: its title in the interface language and the name in the other one.
-    Window {
-        command: window_cmd::Command,
+    /// A command: its title in the interface language, the name in the other one and whether a new
+    /// list may select it.
+    Command {
+        command: Command,
         name: String,
         hint: String,
+        pick: Pick,
     },
-    /// A system command, named like a window command.
-    System {
-        command: sys_cmd::Command,
-        name: String,
-        hint: String,
-    },
+}
+
+/// When a new list selects a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    /// Before the results.
+    First,
+    /// Only when there is no result.
+    Alone,
+    /// Never: it runs at the first Enter and only a typing mistake found it.
+    Never,
+}
+
+impl Pick {
+    fn of(command: Command, level: Match) -> Pick {
+        let harmless = command.confirms() || matches!(command, Command::Text(_));
+        match level {
+            Match::Full => Pick::First,
+            Match::Typo if !harmless => Pick::Never,
+            _ => Pick::Alone,
+        }
+    }
 }
 
 impl Row {
@@ -73,76 +99,123 @@ pub fn window_available(
     enabled && all_tab && has_target && !command_mode
 }
 
-/// Whether the system commands may show: the setting is on, the All tab is open and the query is
-/// not a mask or generator command.
-pub fn system_available(enabled: bool, all_tab: bool, command_mode: bool) -> bool {
+/// Whether the system or the capture commands may show: their setting is on, the All tab is open
+/// and the query is not a mask or generator command.
+pub fn group_available(enabled: bool, all_tab: bool, command_mode: bool) -> bool {
     enabled && all_tab && !command_mode
 }
 
-/// Adds the window commands that fit `query` to `rows`; see [`with_commands`].
-pub fn with_window(rows: Vec<Row>, query: &str, english: bool, available: bool) -> Vec<Row> {
-    with_commands(rows, query, english, available, None)
-}
+/// How many commands that did not match in full show beside other results, all groups together.
+const PARTIAL_ROWS: usize = 3;
 
-/// Adds the window commands (when `windows`) and the system commands (when `system` holds whether
-/// hibernation is allowed) that fit `query` to `rows`; their rows are not counted in the search
-/// limit. A group with any command matched by its whole name, or the keyword, goes on top, those
-/// commands first, the system group before the window one; otherwise it goes after the favorites
-/// and apps, before folders and files, the system group before the window one.
-pub fn with_commands(
-    rows: Vec<Row>,
-    query: &str,
-    english: bool,
-    windows: bool,
-    system: Option<bool>,
-) -> Vec<Row> {
-    let mut windows_found = if windows {
-        window_cmd::matching(query)
-    } else {
-        Vec::new()
-    };
-    let mut system_found =
-        system.map_or_else(Vec::new, |hibernate| sys_cmd::matching(query, hibernate));
-    windows_found.sort_by_key(|(_, matched)| !matched.full);
-    system_found.sort_by_key(|(_, matched)| !matched.full);
-    let mut groups: Vec<(bool, Vec<Row>)> = Vec::new();
-    if let Some((_, first)) = system_found.first().copied() {
-        let mut group = vec![Row::Header(Category::System)];
-        group.extend(system_found.into_iter().map(|(command, _)| Row::System {
-            command,
-            name: command.title(english),
-            hint: command.hint(english).to_owned(),
-        }));
-        groups.push((first.full, group));
-    }
-    if let Some((_, first)) = windows_found.first().copied() {
-        let mut group = vec![Row::Header(Category::Window)];
-        group.extend(windows_found.into_iter().map(|(command, _)| Row::Window {
-            command,
-            name: command.title(english),
-            hint: command.hint(english).to_owned(),
-        }));
-        groups.push((first.full, group));
-    }
-    place(rows, groups)
-}
-
-/// Puts each command group, given as (goes on top, rows), in `rows`: the ones that go on top first,
-/// the others after the favorites and apps, before folders and files, each in the order given.
-fn place(rows: Vec<Row>, groups: Vec<(bool, Vec<Row>)>) -> Vec<Row> {
-    if groups.is_empty() {
+/// Adds the commands that fit `query` to `rows`, when `available` lets them; their rows are not
+/// counted in the search limit. A group with a full match goes on top under its own header. The
+/// other commands share one header: after the favorites and apps and before folders and files, or
+/// at the end when only a typing mistake found them. [`initial_selection`] says which row is
+/// selected.
+pub fn with_commands(rows: Vec<Row>, query: &str, english: bool, available: Available) -> Vec<Row> {
+    let Some(query) = Query::new(query) else {
         return rows;
+    };
+    let mut groups = catalog::find(&catalog::GROUPS, &query, available);
+    let chosen = match groups.as_slice() {
+        [found] => match found.commands[..] {
+            [(command, Match::Start)] => !has_chosen(&rows) && command.begins_safely(&query),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !rows.is_empty() {
+        cap_partial(&mut groups);
     }
-    let (top, rest): (Vec<_>, Vec<_>) = groups.into_iter().partition(|(on_top, _)| *on_top);
-    let at = rows
+    let (full, partial): (Vec<Found>, Vec<Found>) =
+        groups.into_iter().partition(|found| found.best.full());
+    let mistakes = partial.iter().all(|f| f.best.level == Match::Typo);
+    let commands: Vec<_> = partial.into_iter().flat_map(|f| f.commands).collect();
+    let mut partial = if commands.is_empty() {
+        Vec::new()
+    } else {
+        group_rows(Category::Commands, commands, english)
+    };
+    if chosen && let Some(Row::Command { pick, .. }) = partial.last_mut() {
+        *pick = Pick::First;
+    }
+    let after_apps = rows
         .iter()
         .position(|row| matches!(row, Row::Header(Category::Folders | Category::Files)))
+        .filter(|_| !mistakes)
         .unwrap_or(rows.len());
-    let mut out: Vec<Row> = top.into_iter().flat_map(|(_, group)| group).collect();
-    out.extend(rows[..at].iter().cloned());
-    out.extend(rest.into_iter().flat_map(|(_, group)| group));
-    out.extend(rows[at..].iter().cloned());
+    let mut out: Vec<Row> = full
+        .into_iter()
+        .flat_map(|found| group_rows(found.group, found.commands, english))
+        .collect();
+    out.extend_from_slice(&rows[..after_apps]);
+    out.extend(partial);
+    out.extend_from_slice(&rows[after_apps..]);
     out
+}
+
+/// Leaves [`PARTIAL_ROWS`] commands that did not match in full, one from each group in turn so the
+/// first group does not take every place.
+fn cap_partial(groups: &mut Vec<Found>) {
+    let full = |found: &Found| found.commands.iter().filter(|c| c.1 == Match::Full).count();
+    let mut kept: Vec<usize> = groups.iter().map(full).collect();
+    let mut places = PARTIAL_ROWS;
+    for round in 1..=PARTIAL_ROWS {
+        for (found, kept) in groups.iter().zip(&mut kept) {
+            if places > 0 && full(found) + round <= found.commands.len() {
+                *kept += 1;
+                places -= 1;
+            }
+        }
+    }
+    for (found, kept) in groups.iter_mut().zip(kept) {
+        found.commands.truncate(kept);
+    }
+    groups.retain(|found| !found.commands.is_empty());
+}
+
+/// Whether there is an app or a favorite, which are what the user opens most.
+fn has_chosen(rows: &[Row]) -> bool {
+    rows.iter()
+        .any(|row| matches!(row, Row::Header(Category::Apps | Category::Favorites)))
+}
+
+/// The row selected when a new list shows: a command at the top that goes before the results,
+/// else the first result that is not a command, else the first command that may be selected. A
+/// command goes before the results when it matched in full, or when it is the only one, no app or
+/// favorite is there, and [`Command::begins_safely`] holds.
+pub fn initial_selection(rows: &[Row]) -> Option<usize> {
+    let first = rows.iter().position(Row::is_item)?;
+    let pick = match &rows[first] {
+        Row::Command { pick, .. } => *pick,
+        _ => Pick::First,
+    };
+    if pick == Pick::First {
+        return Some(first);
+    }
+    rows.iter()
+        .position(|row| matches!(row, Row::Item { .. }))
+        .or_else(|| (pick == Pick::Alone).then_some(first))
+}
+
+/// The rows of the `>` list: only the available commands, by group, that fit `term`.
+pub fn browse_rows(term: &str, english: bool, available: Available) -> Vec<Row> {
+    catalog::list(term, available)
+        .into_iter()
+        .flat_map(|(group, commands)| group_rows(group, commands, english))
+        .collect()
+}
+
+fn group_rows(group: Category, commands: Vec<(Command, Match)>, english: bool) -> Vec<Row> {
+    std::iter::once(Row::Header(group))
+        .chain(commands.into_iter().map(|(command, level)| Row::Command {
+            command,
+            name: command.title(english),
+            hint: command.hint(english).to_owned(),
+            pick: Pick::of(command, level),
+        }))
+        .collect()
 }
 
 /// Groups hits under apps, folders and files, keeping the service's order inside each group.
@@ -234,7 +307,7 @@ pub fn suggested_flags(rows: &[Row]) -> Vec<bool> {
                 false
             }
             Row::Item { .. } => inside,
-            Row::Window { .. } | Row::System { .. } => false,
+            Row::Command { .. } => false,
         })
         .collect()
 }
@@ -493,7 +566,7 @@ pub fn header_counts(rows: &[Row]) -> Vec<usize> {
                 .iter()
                 .take_while(|row| row.is_item())
                 .count(),
-            Row::Item { .. } | Row::Window { .. } | Row::System { .. } => 0,
+            Row::Item { .. } | Row::Command { .. } => 0,
         })
         .collect()
 }
@@ -583,7 +656,7 @@ mod tests {
     use tex_ipc::VolumeState;
 
     /// Fails to compile when a category is added, so the icon test below is extended with it.
-    fn every_category(category: Category) -> [Category; 7] {
+    fn every_category(category: Category) -> [Category; 10] {
         match category {
             Category::Apps
             | Category::Folders
@@ -591,7 +664,10 @@ mod tests {
             | Category::Favorites
             | Category::Suggestions
             | Category::Window
-            | Category::System => [
+            | Category::System
+            | Category::Text
+            | Category::Capture
+            | Category::Commands => [
                 Category::Apps,
                 Category::Folders,
                 Category::Files,
@@ -599,6 +675,9 @@ mod tests {
                 Category::Suggestions,
                 Category::Window,
                 Category::System,
+                Category::Text,
+                Category::Capture,
+                Category::Commands,
             ],
         }
     }
@@ -613,9 +692,9 @@ mod tests {
         let body = &body[..body.find("/// Same order").unwrap_or(body.len())];
         let categories = every_category(Category::Apps);
         for category in categories {
-            let last = category == Category::System;
+            let last = category == Category::Commands;
             let found = if last {
-                body.contains("return self.power;")
+                body.contains("return self.terminal;")
             } else {
                 body.contains(&format!("if kind == {} {{", category.index()))
             };
@@ -1025,9 +1104,7 @@ mod tests {
         rows.iter()
             .map(|row| match row {
                 Row::Header(category) => format!("#{}", category.index()),
-                Row::Item { name, .. } | Row::Window { name, .. } | Row::System { name, .. } => {
-                    name.clone()
-                }
+                Row::Item { name, .. } | Row::Command { name, .. } => name.clone(),
             })
             .collect()
     }
@@ -1264,10 +1341,31 @@ mod tests {
         )
     }
 
+    use crate::{capture_cmd, sys_cmd, window_cmd};
+
+    fn with_window(rows: Vec<Row>, query: &str, english: bool, windows: bool) -> Vec<Row> {
+        let available = Available {
+            windows,
+            ..Default::default()
+        };
+        with_commands(rows, query, english, available)
+    }
+
+    fn both(hibernate: bool) -> Available {
+        Available {
+            windows: true,
+            system: Some(hibernate),
+            capture: false,
+        }
+    }
+
     fn window_commands(rows: &[Row]) -> Vec<window_cmd::Command> {
         rows.iter()
             .filter_map(|row| match row {
-                Row::Window { command, .. } => Some(*command),
+                Row::Command {
+                    command: Command::Window(command),
+                    ..
+                } => Some(*command),
                 _ => None,
             })
             .collect()
@@ -1322,7 +1420,7 @@ mod tests {
             headers(&rows),
             [
                 Category::Apps,
-                Category::Window,
+                Category::Commands,
                 Category::Folders,
                 Category::Files
             ]
@@ -1335,8 +1433,82 @@ mod tests {
             ]
         );
         let rows = with_window(found(), "left", true, true);
-        assert_eq!(headers(&rows)[1], Category::Window);
-        assert_eq!(window_commands(&rows).len(), 5);
+        assert_eq!(headers(&rows)[1], Category::Commands);
+        assert_eq!(window_commands(&rows).len(), PARTIAL_ROWS);
+        let rows = with_window(Vec::new(), "left", true, true);
+        assert_eq!(window_commands(&rows).len(), 6);
+    }
+
+    #[test]
+    fn partial_commands_share_the_places_beside_results() {
+        let commands = |rows: &[Row]| {
+            let every = rows.iter().filter(|r| matches!(r, Row::Command { .. }));
+            every.count()
+        };
+        for query in [
+            "tela", "re", "res", "metade", "desl", "cap", "screen", "criar",
+        ] {
+            let rows = with_commands(found(), query, false, Available::all(true));
+            assert!(commands(&rows) <= PARTIAL_ROWS, "{query}");
+            assert!(
+                !rows
+                    .windows(2)
+                    .any(|pair| !pair[0].is_item() && !pair[1].is_item())
+            );
+        }
+        let rows = with_commands(found(), "tela", false, Available::all(true));
+        assert_eq!(commands(&rows), PARTIAL_ROWS);
+        assert!(!capture_commands(&rows).is_empty());
+        assert!(!system_commands(&rows).is_empty());
+        assert_eq!(headers(&rows)[1], Category::Commands);
+        let rows = with_commands(found(), "print", false, Available::all(true));
+        assert_eq!(commands(&rows), 3);
+        assert!(
+            commands(&with_commands(
+                Vec::new(),
+                "tela",
+                false,
+                Available::all(true)
+            )) > 3
+        );
+    }
+
+    #[test]
+    fn text_commands_show_in_a_normal_search_and_only_a_whole_name_is_selected() {
+        let first = |query| {
+            let rows = with_commands(found(), query, false, Available::all(true));
+            let selected = initial_selection(&rows).map(|index| rows[index].clone());
+            (headers(&rows)[0], selected)
+        };
+        let (group, selected) = first("criar senha");
+        assert_eq!(group, Category::Text);
+        assert!(matches!(selected, Some(Row::Command { .. })));
+        for query in ["criar", "criar se", "gera", "mascar"] {
+            let (group, selected) = first(query);
+            assert_eq!(group, Category::Apps, "{query}");
+            assert!(matches!(selected, Some(Row::Item { .. })), "{query}");
+        }
+    }
+
+    #[test]
+    fn every_word_listed_in_settings_finds_its_command_in_a_normal_search() {
+        for (_, commands) in catalog::list("", Available::all(true)) {
+            for (command, _) in commands {
+                for english in [false, true] {
+                    let listed = command.synonyms(english).iter().map(|s| (*s).to_owned());
+                    for words in listed.chain([command.title(english)]) {
+                        let panel = crate::mask_cmd::parse(&words).is_some();
+                        assert!(!panel || sys_cmd::claims(&words), "{words}");
+                        let rows = with_commands(found(), &words, english, Available::all(true));
+                        let first = rows.iter().find(|row| row.is_item());
+                        assert!(
+                            matches!(first, Some(Row::Command { command: c, .. }) if *c == command),
+                            "{words}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1350,9 +1522,9 @@ mod tests {
             &[],
         );
         let rows = with_window(apps, "max", false, true);
-        assert_eq!(headers(&rows), [Category::Apps, Category::Window]);
+        assert_eq!(headers(&rows), [Category::Apps, Category::Commands]);
         let rows = with_window(Vec::new(), "max", false, true);
-        assert_eq!(headers(&rows), [Category::Window]);
+        assert_eq!(headers(&rows), [Category::Commands]);
     }
 
     #[test]
@@ -1362,7 +1534,11 @@ mod tests {
             let rows = with_window(before.clone(), query, false, true);
             let others: Vec<Row> = rows
                 .into_iter()
-                .filter(|row| !matches!(row, Row::Window { .. } | Row::Header(Category::Window)))
+                .filter(|row| {
+                    let header = Row::Header(Category::Commands);
+                    let window = Row::Header(Category::Window);
+                    !matches!(row, Row::Command { .. }) && *row != header && *row != window
+                })
                 .collect();
             assert_eq!(others, before);
         }
@@ -1377,15 +1553,15 @@ mod tests {
     }
 
     #[test]
-    fn the_window_group_counts_its_own_rows() {
+    fn the_commands_group_counts_its_own_rows() {
         let rows = with_window(found(), "left", false, true);
         let counts = header_counts(&rows);
         let header = rows
             .iter()
-            .position(|row| *row == Row::Header(Category::Window))
+            .position(|row| *row == Row::Header(Category::Commands))
             .unwrap();
-        assert_eq!(counts[header], 5);
-        assert_eq!(Category::Window.index(), 5);
+        assert_eq!(counts[header], PARTIAL_ROWS);
+        assert_eq!(Category::Commands.index(), 9);
     }
 
     #[test]
@@ -1399,7 +1575,7 @@ mod tests {
 
     #[test]
     fn the_system_keyword_puts_every_command_on_top() {
-        let rows = with_commands(found(), "sistema", false, true, Some(true));
+        let rows = with_commands(found(), "sistema", false, both(true));
         assert_eq!(rows[0], Row::Header(Category::System));
         assert_eq!(
             headers(&rows),
@@ -1411,14 +1587,17 @@ mod tests {
             ]
         );
         assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 10 + 3);
-        let rows = with_commands(found(), "sistema", false, true, Some(false));
+        let rows = with_commands(found(), "sistema", false, both(false));
         assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 9 + 3);
     }
 
     fn system_commands(rows: &[Row]) -> Vec<sys_cmd::Command> {
         rows.iter()
             .filter_map(|row| match row {
-                Row::System { command, .. } => Some(*command),
+                Row::Command {
+                    command: Command::System(command),
+                    ..
+                } => Some(*command),
                 _ => None,
             })
             .collect()
@@ -1426,7 +1605,7 @@ mod tests {
 
     #[test]
     fn a_whole_system_name_goes_on_top_with_the_whole_matches_first() {
-        let rows = with_commands(found(), "desligar", false, true, Some(true));
+        let rows = with_commands(found(), "desligar", false, both(true));
         assert_eq!(headers(&rows)[0], Category::System);
         assert_eq!(
             system_commands(&rows),
@@ -1436,12 +1615,12 @@ mod tests {
 
     #[test]
     fn a_partial_system_name_goes_after_the_apps_and_before_folders() {
-        let rows = with_commands(found(), "bloq", false, true, Some(true));
+        let rows = with_commands(found(), "bloq", false, both(true));
         assert_eq!(
             headers(&rows),
             [
                 Category::Apps,
-                Category::System,
+                Category::Commands,
                 Category::Folders,
                 Category::Files
             ]
@@ -1451,71 +1630,266 @@ mod tests {
 
     #[test]
     fn partial_system_commands_come_before_partial_window_commands() {
-        let rows = with_commands(found(), "res", false, true, Some(true));
+        let rows = with_commands(found(), "res", false, both(true));
         assert_eq!(
             headers(&rows),
             [
                 Category::Apps,
-                Category::System,
-                Category::Window,
+                Category::Commands,
                 Category::Folders,
                 Category::Files
             ]
         );
-    }
-
-    #[test]
-    fn the_system_group_leads_the_top_groups() {
-        let group = |category, name: &str| {
-            vec![
-                Row::Header(category),
-                Row::System {
-                    command: sys_cmd::Command::Lock,
-                    name: name.to_owned(),
-                    hint: String::new(),
-                },
-            ]
-        };
-        let rows = place(
-            found(),
-            vec![
-                (true, group(Category::System, "s")),
-                (true, group(Category::Window, "w")),
-            ],
-        );
-        assert_eq!(headers(&rows)[..2], [Category::System, Category::Window]);
-        let rows = place(
-            found(),
-            vec![
-                (false, group(Category::System, "s")),
-                (true, group(Category::Window, "w")),
-            ],
-        );
-        assert_eq!(
-            headers(&rows),
-            [
-                Category::Window,
-                Category::Apps,
-                Category::System,
-                Category::Folders,
-                Category::Files
-            ]
-        );
+        let first = rows.iter().find_map(|row| match row {
+            Row::Command { command, .. } => Some(*command),
+            _ => None,
+        });
+        assert!(matches!(first, Some(Command::System(_))));
+        assert!(!window_commands(&rows).is_empty());
     }
 
     #[test]
     fn the_system_commands_need_every_condition() {
-        assert!(system_available(true, true, false));
-        assert!(!system_available(false, true, false));
-        assert!(!system_available(true, false, false));
-        assert!(!system_available(true, true, true));
+        assert!(group_available(true, true, false));
+        assert!(!group_available(false, true, false));
+        assert!(!group_available(true, false, false));
+        assert!(!group_available(true, true, true));
         assert_eq!(Category::System.index(), 6);
+    }
+
+    fn capture_commands(rows: &[Row]) -> Vec<capture_cmd::Command> {
+        rows.iter()
+            .filter_map(|row| match row {
+                Row::Command {
+                    command: Command::Capture(command),
+                    ..
+                } => Some(*command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn print_puts_the_capture_group_on_top_with_the_region_first() {
+        let rows = with_commands(found(), "print", false, Available::all(true));
+        assert_eq!(rows[0], Row::Header(Category::Capture));
+        assert_eq!(capture_commands(&rows), capture_cmd::ALL);
+        let rows = with_commands(found(), "print da tela", false, Available::all(true));
+        assert_eq!(rows[0], Row::Header(Category::Capture));
+        assert_eq!(capture_commands(&rows)[0], capture_cmd::Command::FullScreen);
+        assert_eq!(with_commands(found(), "print", false, both(true)), found());
+    }
+
+    #[test]
+    fn a_partial_capture_name_goes_after_the_apps_and_before_folders() {
+        let rows = with_commands(found(), "capt", false, Available::all(true));
+        assert_eq!(
+            headers(&rows),
+            [
+                Category::Apps,
+                Category::Commands,
+                Category::Folders,
+                Category::Files
+            ]
+        );
+    }
+
+    #[test]
+    fn a_typing_mistake_never_goes_on_top_nor_before_a_better_match() {
+        let rows = with_commands(found(), "deslgiar", false, Available::all(true));
+        assert_eq!(headers(&rows)[0], Category::Apps);
+        assert_eq!(headers(&rows).last(), Some(&Category::Commands));
+        let rows = with_window(Vec::new(), "esquerda", false, true);
+        let commands = window_commands(&rows);
+        assert_eq!(headers(&rows), [Category::Commands]);
+        assert_eq!(
+            commands[..2],
+            [
+                window_cmd::Command::LeftHalf,
+                window_cmd::Command::LeftTwoThirds
+            ]
+        );
+        assert!(commands[2..].contains(&window_cmd::Command::LeftThird));
+    }
+
+    fn selected(rows: &[Row]) -> Option<&Row> {
+        initial_selection(rows).map(|index| &rows[index])
+    }
+
+    #[test]
+    fn half_words_and_typing_mistakes_never_select_a_command_beside_a_result() {
+        let only = |path: &str, is_dir, is_app| {
+            build_rows(
+                &[Hit {
+                    path: path.into(),
+                    is_dir,
+                    is_app,
+                }],
+                &[],
+            )
+        };
+        for rows in [
+            only(r"C:\logo.png", false, false),
+            only(r"C:\fotos", true, false),
+            only(r"C:\Menu\App.lnk", false, true),
+        ] {
+            for query in [
+                "modo",
+                "sist",
+                "ver",
+                "abrir",
+                "open",
+                "logo",
+                "powre",
+                "desl",
+                "capt",
+                "right",
+                "jane",
+                "recorte",
+                "dormir",
+                "trash",
+                "janela esquerda",
+            ] {
+                let found = with_commands(rows.clone(), query, false, Available::all(true));
+                assert!(found.len() > rows.len(), "{query}");
+                assert_eq!(selected(&found), Some(&rows[1]), "{query}");
+            }
+            for query in ["desligar", "tirar print", "modo escuro"] {
+                let found = with_commands(rows.clone(), query, false, Available::all(true));
+                assert_eq!(initial_selection(&found), Some(1), "{query}");
+                assert!(matches!(found[1], Row::Command { .. }), "{query}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_start_of_the_only_command_is_selected_over_files() {
+        let hit = |path: &str, is_app| {
+            let hit = Hit {
+                path: path.into(),
+                is_dir: false,
+                is_app,
+            };
+            build_rows(&[hit], &[])
+        };
+        let file = hit(r"C:\reiniciar.txt", false);
+        let first = |rows: Vec<Row>, query| {
+            let rows = with_commands(rows, query, false, Available::all(true));
+            matches!(selected(&rows), Some(Row::Command { .. }))
+        };
+        for query in [
+            "reini",
+            "reinic",
+            "esvaz",
+            "empty rec",
+            "centraliz",
+            "restaur",
+        ] {
+            assert!(first(file.clone(), query), "{query}");
+        }
+        for query in [
+            "rein", "maximiz", "desli", "suspen", "bloqu", "hiber", "reinicar", "lixeira",
+        ] {
+            assert!(!first(file.clone(), query), "{query}");
+        }
+        let app = hit(r"C:\Menu\Reinic.lnk", true);
+        assert!(!first(app, "reinic"));
+        let favorite = vec![Row::Header(Category::Favorites), file[1].clone()];
+        assert!(!first(favorite, "reinic"));
+    }
+
+    #[test]
+    fn commands_alone_show_whole_and_select_the_first() {
+        let rows = with_commands(Vec::new(), "metade", false, Available::all(true));
+        assert_eq!(window_commands(&rows).len(), 4);
+        assert_eq!(initial_selection(&rows), Some(1));
+        assert_eq!(initial_selection(&[]), None);
+        assert_eq!(initial_selection(&found()), Some(1));
+    }
+
+    #[test]
+    fn a_word_close_to_a_command_never_selects_one_that_runs_at_once() {
+        let words = [
+            "gravar",
+            "gravar tela",
+            "levar",
+            "cravar",
+            "bloquete",
+            "bloqueio",
+            "bloquera",
+            "suspenso",
+            "suspendre",
+            "hibernal",
+            "hibernou",
+            "restaurante",
+            "restaurou",
+            "maximizado",
+            "minimizar",
+            "centralizada",
+            "centralizado",
+            "restores",
+            "locker",
+            "maximizer",
+            "captura",
+            "capturou",
+            "capturas",
+            "alterar tema",
+            "alternas",
+            "trocar tela",
+            "abrit lixeira",
+            "esquerdo",
+            "direitos",
+            "monitoro",
+            "lixeiro",
+        ];
+        for word in words {
+            for rows in [
+                with_commands(Vec::new(), word, false, Available::all(true)),
+                browse_rows(word, false, Available::all(true)),
+            ] {
+                if let Some(Row::Command { command, pick, .. }) = selected(&rows) {
+                    assert!(*pick != Pick::Never, "{word}: {command:?}");
+                }
+            }
+        }
+        for rows in [
+            with_commands(Vec::new(), "bloqeuar", false, Available::all(true)),
+            browse_rows("bloqeuar", false, Available::all(true)),
+        ] {
+            assert_eq!(system_commands(&rows), [sys_cmd::Command::Lock]);
+            assert_eq!(initial_selection(&rows), None);
+        }
+        let rows = browse_rows("deslgiar", false, Available::all(true));
+        assert_eq!(system_commands(&rows)[0], sys_cmd::Command::ShutDown);
+        assert_eq!(initial_selection(&rows), Some(1));
+    }
+
+    #[test]
+    fn the_command_list_shows_only_commands_by_group() {
+        let rows = browse_rows("", false, Available::all(true));
+        assert_eq!(headers(&rows), catalog::GROUPS);
+        assert_eq!(rows.iter().filter(|row| row.is_item()).count(), 35);
+        assert!(!rows.iter().any(|row| matches!(row, Row::Item { .. })));
+        let without_window = Available {
+            windows: false,
+            ..Available::all(true)
+        };
+        assert!(!headers(&browse_rows("", false, without_window)).contains(&Category::Window));
+    }
+
+    #[test]
+    fn the_command_list_filters_from_the_first_letter() {
+        let rows = browse_rows("desl", false, Available::all(true));
+        assert_eq!(headers(&rows), [Category::System]);
+        assert_eq!(system_commands(&rows).len(), 3);
+        assert!(!browse_rows("d", false, Available::all(true)).is_empty());
+        assert!(browse_rows("relatorio", false, Available::all(true)).is_empty());
     }
 
     #[test]
     fn the_system_group_counts_its_own_rows_and_leaves_the_others() {
         let before = found();
-        let rows = with_commands(before.clone(), "sistema", false, true, Some(true));
+        let rows = with_commands(before.clone(), "sistema", false, both(true));
         let header = rows
             .iter()
             .position(|row| *row == Row::Header(Category::System))
@@ -1523,7 +1897,7 @@ mod tests {
         assert_eq!(header_counts(&rows)[header], 10);
         let others: Vec<Row> = rows
             .into_iter()
-            .filter(|row| !matches!(row, Row::System { .. } | Row::Header(Category::System)))
+            .filter(|row| !matches!(row, Row::Command { .. } | Row::Header(Category::System)))
             .collect();
         assert_eq!(others, before);
     }

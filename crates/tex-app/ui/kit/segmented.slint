@@ -1,4 +1,4 @@
-import { Tokens } from "../theme.slint";
+import { Tokens, Controls } from "../theme.slint";
 import { FocusRing } from "focus.slint";
 
 export component Segmented inherits Rectangle {
@@ -18,7 +18,7 @@ export component Segmented inherits Rectangle {
 
     horizontal-stretch: 0;
     border-width: Tokens.border-control;
-    border-color: Tokens.action;
+    border-color: Controls.soft ? Controls.edge : Tokens.action;
     border-radius: Tokens.radius-control;
     accessible-role: tab-list;
     accessible-label: root.label;
@@ -26,7 +26,14 @@ export component Segmented inherits Rectangle {
     HorizontalLayout {
         padding: Tokens.border-control;
         for option[index] in root.options: Rectangle {
+            property <length> corner: Tokens.radius-control - Tokens.border-control;
+            property <length> start: index == 0 ? self.corner : 0px;
+            property <length> end: index == root.options.length - 1 ? self.corner : 0px;
             height: 30px;
+            border-top-left-radius: self.start;
+            border-bottom-left-radius: self.start;
+            border-top-right-radius: self.end;
+            border-bottom-right-radius: self.end;
             background: index == root.current-index ? Tokens.action : Tokens.action.transparentize(1);
             animate background {
                 duration: Tokens.motion-fast;
