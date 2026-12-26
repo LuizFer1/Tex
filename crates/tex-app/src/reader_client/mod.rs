@@ -41,6 +41,7 @@ use extensions::{
     tools_requested,
 };
 use images::{ImageState, refresh};
+pub use model::styled;
 use model::{LinesModel, StyledRow, reader_block, strings};
 use search::{search, search_closed, search_step};
 

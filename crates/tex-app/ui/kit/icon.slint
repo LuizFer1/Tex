@@ -15,6 +15,7 @@ export global Icons {
     out property <image> star: @image-url("../icons/star-fill.svg");
     out property <image> warning: @image-url("../icons/warning-fill.svg");
     out property <image> caret-down: @image-url("../icons/caret-down.svg");
+    out property <image> caret-right: @image-url("../icons/caret-right.svg");
     out property <image> close: @image-url("../icons/x.svg");
     out property <image> minimize: @image-url("../icons/minus.svg");
     out property <image> maximize: @image-url("../icons/square.svg");
@@ -44,6 +45,21 @@ export global Icons {
     out property <image> trash: @image-url("../icons/trash-fill.svg");
     out property <image> trash-simple: @image-url("../icons/trash-simple-fill.svg");
     out property <image> circle-half: @image-url("../icons/circle-half-fill.svg");
+    out property <image> gear: @image-url("../icons/gear-six-duotone.svg");
+    out property <image> search: @image-url("../icons/magnifying-glass-duotone.svg");
+    out property <image> terminal: @image-url("../icons/terminal-window-duotone.svg");
+    out property <image> camera: @image-url("../icons/camera-duotone.svg");
+    out property <image> crop: @image-url("../icons/crop-duotone.svg");
+    out property <image> text: @image-url("../icons/text-aa-duotone.svg");
+    out property <image> eraser: @image-url("../icons/eraser-duotone.svg");
+    out property <image> textbox: @image-url("../icons/textbox-duotone.svg");
+    out property <image> globe: @image-url("../icons/globe-duotone.svg");
+    out property <image> pencil: @image-url("../icons/pencil-simple.svg");
+    out property <image> delete: @image-url("../icons/trash-simple.svg");
+    out property <image> selection-all: @image-url("../icons/selection-all-duotone.svg");
+    out property <image> to-left: @image-url("../icons/arrow-square-left-fill.svg");
+    out property <image> to-right: @image-url("../icons/arrow-square-right-fill.svg");
+    out property <image> hash: @image-url("../icons/hash-duotone.svg");
 
     /// Same order as results::Category::index.
     public pure function category(kind: int) -> image {
@@ -65,7 +81,36 @@ export global Icons {
         if kind == 5 {
             return self.monitor;
         }
-        return self.power;
+        if kind == 6 {
+            return self.power;
+        }
+        if kind == 7 {
+            return self.text;
+        }
+        if kind == 8 {
+            return self.camera;
+        }
+        return self.terminal;
+    }
+
+    /// Same order as text_cmd::ALL.
+    public pure function text-kind(kind: int) -> image {
+        return kind == 0 ? self.eraser : kind == 1 ? self.textbox : self.arrows-clockwise;
+    }
+
+    /// Same order as capture_cmd::ALL.
+    public pure function capture-kind(kind: int) -> image {
+        return kind == 0 ? self.crop : kind == 1 ? self.camera : self.selection-all;
+    }
+
+    /// Whether a window command moves to another monitor, which is not a part of the work area: an
+    /// arrow says it better. Same order as window_cmd::ALL.
+    public pure function to-display(kind: int) -> bool {
+        return kind == 17 || kind == 18;
+    }
+
+    public pure function display-kind(kind: int) -> image {
+        return kind == 18 ? self.to-left : self.to-right;
     }
 
     /// Same order as sys_cmd::ALL.

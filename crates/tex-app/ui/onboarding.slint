@@ -599,6 +599,8 @@ export component OnboardingWindow inherits Window {
                             height: 22px;
                         }
                         Rectangle {
+                            // The theme cards share the free height with the space below them.
+                            vertical-stretch: root.current.first.preview == 1 ? 1 : 0;
                             accessible-role: radio-group;
                             accessible-label: root.current.title;
                             HorizontalLayout {

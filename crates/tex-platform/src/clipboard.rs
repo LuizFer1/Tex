@@ -370,6 +370,12 @@ pub fn write_image(dib: &[u8], png: &[u8]) -> io::Result<()> {
     ])
 }
 
+/// Replaces the clipboard with a picture of the screen as `CF_DIB`, marked as a Tex copy: the app
+/// hands it to the history itself.
+pub fn write_screenshot(dib: &[u8]) -> io::Result<()> {
+    write(&[(CF_DIB as u32, dib), (format(TEX_FORMAT), &[1])])
+}
+
 fn write(items: &[(u32, &[u8])]) -> io::Result<()> {
     if !open_clipboard(ptr::null_mut()) {
         return Err(io::Error::last_os_error());

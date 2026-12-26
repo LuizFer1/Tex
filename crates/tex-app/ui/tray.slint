@@ -49,7 +49,7 @@ export component TexTray inherits SystemTrayIcon {
         }
 
         MenuItem {
-            title: root.paused ? @tr("Resume capture") : @tr("Pause capture");
+            title: root.paused ? @tr("Resume history") : @tr("Pause history");
             activated => {
                 root.toggle-pause();
             }

@@ -47,9 +47,25 @@ pub fn create() -> Result<(), PlatformError> {
     Ok(())
 }
 
+/// What the pill says; the number is the `kind` of `HudWindow`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Message {
+    Copied = 0,
+    ImageCopied = 1,
+    ImageNotSaved = 2,
+    WillNotSave = 3,
+}
+
+impl Message {
+    /// Whether it shows even with the copy notices off: it tells of something missing.
+    fn is_warning(self) -> bool {
+        matches!(self, Message::ImageNotSaved | Message::WillNotSave)
+    }
+}
+
 /// Shows the pill over the monitor where the popup was, without taking the focus.
-pub fn show(image: bool) {
-    if !with_app(|app| app.settings.general.copy_hud) {
+pub fn show(message: Message) {
+    if !message.is_warning() && !with_app(|app| app.settings.general.copy_hud) {
         return;
     }
     let Some(area) = with_app(|app| app.hud_area).or_else(primary_work_area) else {
@@ -61,7 +77,7 @@ pub fn show(image: bool) {
             return;
         };
         apply_theme(hud);
-        hud.set_kind(i32::from(image));
+        hud.set_kind(message as i32);
         let scale = area.scale;
         let width = physical(hud.get_pill_width(), scale);
         let height = physical(HEIGHT, scale);
@@ -131,4 +147,17 @@ fn apply_theme(hud: &HudWindow) {
         scheme == ColorScheme::Dark,
         crate::active_motion(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_warnings_show_with_the_copy_notices_off() {
+        assert!(!Message::Copied.is_warning());
+        assert!(!Message::ImageCopied.is_warning());
+        assert!(Message::ImageNotSaved.is_warning());
+        assert!(Message::WillNotSave.is_warning());
+    }
 }

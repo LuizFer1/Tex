@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 
-use slint::platform::Key;
+use slint::platform::{Key, PointerEventButton};
 
 use super::*;
 use crate::ReaderWindow;
@@ -687,7 +687,7 @@ fn an_armed_row_turns_from_the_selection_to_the_warning_color() {
 #[test]
 fn a_window_icon_grows_to_its_part_when_a_key_lands_on_the_row() {
     start();
-    let rows = with_window(Vec::new(), "janela", false, true);
+    let rows = with_commands(Vec::new(), "janela", false, Available::all(true));
     let paths = item_paths(&rows);
     let (from, to) = (paths[1] as i32, paths[3] as i32);
     for &design in theme::DESIGNS {
@@ -770,6 +770,9 @@ fn the_selection_of_the_image_grid_slides_between_cells() {
     }
 }
 
+/// Tall enough to show the appearance section, which is not at the top.
+const ALL_OF_GENERAL: f32 = 1300.0;
+
 fn open_settings(
     window: SettingsWindow,
     design: &Design,
@@ -785,7 +788,7 @@ fn open_settings(
     );
     Stage::open(
         window,
-        |_| (SETTINGS_WIDTH, SETTINGS_HEIGHT),
+        |_| (SETTINGS_WIDTH, ALL_OF_GENERAL),
         |width, height| (0..width, 0..height),
     )
 }
@@ -931,5 +934,132 @@ fn the_reader_bars_fade_in_when_they_appear() {
             );
             assert_eq!(differ(&stage.at(2000), &still), 0, "{name}: not settled");
         }
+    }
+}
+
+#[test]
+fn the_keyboard_moves_through_the_settings_and_esc_clears_the_filter_first() {
+    start();
+    let design = theme::DESIGNS[0];
+    let mut stage = open_settings(
+        settings_window(design, false).unwrap(),
+        design,
+        false,
+        NO_MOTION,
+    );
+    let closed = Rc::new(Cell::new(0));
+    stage.ui.on_close_window({
+        let closed = closed.clone();
+        move || closed.set(closed.get() + 1)
+    });
+    stage.ui.invoke_take_focus();
+    stage.at(0);
+
+    let control: SharedString = Key::Control.into();
+    stage.ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: control.clone(),
+    });
+    let mut seen = Vec::new();
+    for step in 1..=7 {
+        stage.press(Key::Tab);
+        stage.at(step * 10);
+        seen.push(stage.ui.get_current_tab());
+    }
+    stage
+        .ui
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: control });
+    assert_eq!(seen, [1, 2, 3, 4, 5, 6, 0]);
+
+    let mut seen = Vec::new();
+    for step in 1..=7 {
+        stage.press(Key::DownArrow);
+        stage.at(100 + step * 10);
+        seen.push(stage.ui.get_current_tab());
+        assert!(stage.ui.get_arrows_switch(), "{step}");
+    }
+    assert_eq!(seen, [1, 2, 3, 4, 5, 6, 0]);
+    stage.press(Key::Tab);
+    stage.press(Key::Tab);
+    stage.at(175);
+    assert!(!stage.ui.get_arrows_switch());
+    stage.ui.invoke_take_focus();
+    stage.at(180);
+    assert!(stage.ui.get_arrows_switch());
+
+    let click = |stage: &Stage<SettingsWindow>| {
+        let position = slint::LogicalPosition::new(60.0, 36.0 + 14.0 + 3.5 * 38.0);
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            stage.ui.window().dispatch_event(event);
+        }
+    };
+    stage.ui.set_catalog_open(CatalogOpen {
+        system: true,
+        ..CatalogOpen::default()
+    });
+    click(&stage);
+    stage.at(200);
+    stage.press(Key::UpArrow);
+    stage.at(210);
+    assert_eq!(stage.ui.get_current_tab(), 3);
+    assert!(!stage.ui.get_arrows_switch());
+    stage.ui.set_catalog_open(CatalogOpen::default());
+    for (step, tab) in [(Key::UpArrow, 2), (Key::DownArrow, 3)]
+        .into_iter()
+        .enumerate()
+    {
+        stage.press(tab.0);
+        stage.at(220 + step as u64 * 2);
+        assert_eq!(stage.ui.get_current_tab(), tab.1);
+        assert!(stage.ui.get_arrows_switch());
+    }
+    click(&stage);
+    stage.at(226);
+
+    for letter in ["d", "e"] {
+        for event in [
+            WindowEvent::KeyPressed {
+                text: letter.into(),
+            },
+            WindowEvent::KeyReleased {
+                text: letter.into(),
+            },
+        ] {
+            stage.ui.window().dispatch_event(event);
+        }
+    }
+    assert_eq!(stage.ui.get_catalog_filter(), "de");
+    stage.press(Key::DownArrow);
+    stage.at(230);
+    assert_eq!(stage.ui.get_current_tab(), 3);
+    stage.press(Key::Escape);
+    assert_eq!(stage.ui.get_catalog_filter(), "");
+    assert_eq!(closed.get(), 0);
+    stage.press(Key::Escape);
+    assert_eq!(closed.get(), 1);
+}
+
+#[test]
+fn a_new_list_scrolls_to_a_selected_row_below_the_commands() {
+    start();
+    let design = theme::DESIGNS[0];
+    let fresh = |more| partial_popup(design, false, more).unwrap();
+    let expected = open_popup(fresh(8), design, false, NO_MOTION).at(1000);
+    let top = open_popup(fresh(0), design, false, NO_MOTION).at(1000);
+    assert!(differ(&expected, &top) > 0);
+
+    let mut stage = open_popup(fresh(0), design, false, NO_MOTION);
+    stage.at(0);
+    for (step, more) in [8, 8, 0, 8].into_iter().enumerate() {
+        let next = fresh(more);
+        stage.ui.set_rows(next.get_rows());
+        stage.ui.set_selected(next.get_selected());
+        let landed = stage.at(100 * (step as u64 + 1));
+        let expected = if more == 8 { &expected } else { &top };
+        assert_eq!(differ(&landed, expected), 0, "step {step}");
     }
 }

@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use tex_platform::Rect;
 
-use crate::cmd_match::{Match, score};
+use crate::cmd_match::{self, Fit, Matcher, Query, Terms, score};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
@@ -49,7 +50,28 @@ pub const ALL: [Command; 19] = [
     Command::PreviousDisplay,
 ];
 
+static MATCHERS: LazyLock<[Matcher; 19]> = LazyLock::new(|| ALL.map(Command::matcher));
+
 const KEYWORDS: [&str; 2] = ["janela", "window"];
+/// The verbs that ask for any of the commands: "arrumar janela".
+const KEYWORD_VERBS: [&str; 6] = [
+    "mover",
+    "posicionar",
+    "organizar",
+    "arrumar",
+    "move",
+    "arrange",
+];
+/// What may come before a phrase, as in "mover para outro monitor".
+const VERBS: [&str; 28] = [
+    "poe", "mover", "colocar", "por", "mandar", "jogar", "passar", "levar", "enviar", "deixar",
+    "botar", "mudar", "trocar", "encaixar", "move", "put", "send", "throw", "place", "snap",
+    "make", "set", "go", "switch", "change", "on", "in", "at",
+];
+/// What the command acts on or where, as in "metade da tela".
+const PLACE: [&str; 4] = ["tela", "app", "aplicativo", "programa"];
+/// The words that may join a phrase: the verbs, then the rest.
+pub const OPTIONAL: &[&[&str]] = &[&VERBS, &PLACE];
 
 impl Command {
     /// Portuguese and English names.
@@ -77,9 +99,153 @@ impl Command {
         }
     }
 
+    /// Other Portuguese and English ways to ask for it.
+    pub fn synonyms(self) -> [&'static [&'static str]; 2] {
+        match self {
+            Command::LeftHalf => [
+                &["lado esquerdo", "encaixar à esquerda", "meia tela esquerda"],
+                &["left side", "snap left", "left half screen"],
+            ],
+            Command::RightHalf => [
+                &["lado direito", "encaixar à direita", "meia tela direita"],
+                &["right side", "snap right", "right half screen"],
+            ],
+            Command::TopHalf => [
+                &["metade superior", "parte de cima"],
+                &["upper half", "snap top"],
+            ],
+            Command::BottomHalf => [
+                &["metade inferior", "parte de baixo"],
+                &["lower half", "snap bottom"],
+            ],
+            Command::TopLeft => [
+                &["canto superior esquerdo", "canto de cima à esquerda"],
+                &["top left corner", "upper left corner"],
+            ],
+            Command::TopRight => [
+                &["canto superior direito", "canto de cima à direita"],
+                &["top right corner", "upper right corner"],
+            ],
+            Command::BottomLeft => [
+                &["canto inferior esquerdo", "canto de baixo à esquerda"],
+                &["bottom left corner", "lower left corner"],
+            ],
+            Command::BottomRight => [
+                &["canto inferior direito", "canto de baixo à direita"],
+                &["bottom right corner", "lower right corner"],
+            ],
+            Command::LeftThird => [&["primeiro terço"], &["first third"]],
+            Command::CenterThird => [&["terço central"], &["middle third"]],
+            Command::RightThird => [&["último terço"], &["last third"]],
+            Command::LeftTwoThirds => [&["primeiros dois terços"], &["first two thirds"]],
+            Command::RightTwoThirds => [&["últimos dois terços"], &["last two thirds"]],
+            Command::Maximize => [
+                &[
+                    "tela cheia",
+                    "maximizar janela",
+                    "expandir janela",
+                    "aumentar janela",
+                    "ampliar janela",
+                    "janela cheia",
+                ],
+                &[
+                    "full screen",
+                    "fullscreen",
+                    "maximize window",
+                    "expand window",
+                    "full screen mode",
+                ],
+            ],
+            Command::AlmostMaximize => [&["quase tela cheia"], &["almost full screen"]],
+            Command::Center => [
+                &["centralizar janela", "centro da tela", "meio da tela"],
+                &[
+                    "center window",
+                    "center of the screen",
+                    "middle of the screen",
+                ],
+            ],
+            Command::Restore => [
+                &[
+                    "restaurar janela",
+                    "voltar janela",
+                    "tamanho original",
+                    "voltar ao tamanho original",
+                    "desmaximizar",
+                    "sair da tela cheia",
+                ],
+                &[
+                    "restore window",
+                    "undo window",
+                    "original size",
+                    "restore original size",
+                    "unmaximize",
+                    "exit full screen",
+                ],
+            ],
+            Command::NextDisplay => [
+                &[
+                    "próxima tela",
+                    "outro monitor",
+                    "outra tela",
+                    "mudar de monitor",
+                    "trocar de monitor",
+                    "segundo monitor",
+                ],
+                &[
+                    "next monitor",
+                    "other monitor",
+                    "second monitor",
+                    "next screen",
+                    "switch monitor",
+                    "change monitor",
+                    "switch monitors",
+                ],
+            ],
+            Command::PreviousDisplay => [
+                &["tela anterior", "voltar para o monitor anterior"],
+                &["previous monitor", "previous screen"],
+            ],
+        }
+    }
+
     /// The commands that move to another monitor.
     pub fn is_display(self) -> bool {
         matches!(self, Command::NextDisplay | Command::PreviousDisplay)
+    }
+
+    /// Phrases that find it but could also mean something else, so they never match in full.
+    fn loose(self) -> &'static [&'static str] {
+        match self {
+            Command::LeftHalf | Command::RightHalf => &[
+                "dividir tela",
+                "dividir janela",
+                "dividir tela meio",
+                "dividir tela duas",
+                "split screen",
+                "split window",
+                "meia tela",
+                "half screen",
+            ],
+            Command::BottomHalf => &["embaixo"],
+            Command::Center => &["centro", "meio", "middle"],
+            Command::NextDisplay => &["monitor 2", "monitor direita", "right monitor"],
+            Command::PreviousDisplay => &["monitor esquerda", "left monitor"],
+            _ => &[],
+        }
+    }
+
+    fn matcher(self) -> Matcher {
+        Terms {
+            names: &self.names(),
+            synonyms: &self.synonyms().concat(),
+            loose: self.loose(),
+            keywords: &KEYWORDS,
+            keyword_verbs: &KEYWORD_VERBS,
+            optional: OPTIONAL,
+            ..Terms::default()
+        }
+        .compile()
     }
 
     /// The position in [`ALL`], which is what the popup row carries.
@@ -97,11 +263,7 @@ impl Command {
 
     /// The name in the interface language, capitalized, as the row shows it.
     pub fn title(self, english: bool) -> String {
-        let name = self.names()[usize::from(english)];
-        let mut letters = name.chars();
-        letters.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(letters).collect()
-        })
+        cmd_match::title(self.names()[usize::from(english)])
     }
 
     /// The name in the other language, shown beside the title.
@@ -142,10 +304,11 @@ pub fn cut_title(title: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// The commands that fit the query, in table order, with whether each matched by its whole name.
-pub fn matching(query: &str) -> Vec<(Command, Match)> {
-    ALL.iter()
-        .filter_map(|&command| score(query, &command.names(), &KEYWORDS).map(|m| (command, m)))
+/// The commands that fit the query, in table order, with how well each one does.
+pub fn matching(query: &Query) -> Vec<(Command, Fit)> {
+    ALL.into_iter()
+        .zip(MATCHERS.iter())
+        .filter_map(|(command, matcher)| Some((command, score(query, matcher)?)))
         .collect()
 }
 
@@ -297,9 +460,37 @@ pub fn neighbor(monitors: &[Rect], from: usize, step: i32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd_match::Match;
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    fn matching(query: &str) -> Vec<(Command, Match)> {
+        Query::new(query)
+            .map_or_else(Vec::new, |query| super::matching(&query))
+            .into_iter()
+            .map(|(command, fit)| (command, fit.level))
+            .collect()
+    }
+
+    #[test]
+    fn synonyms_find_their_command_in_full() {
+        for (query, expected) in [
+            ("tela cheia", Command::Maximize),
+            ("full screen", Command::Maximize),
+            ("lado esquerdo", Command::LeftHalf),
+            ("canto superior direito", Command::TopRight),
+            ("outro monitor", Command::NextDisplay),
+        ] {
+            let full: Vec<Command> = matching(query)
+                .into_iter()
+                .filter(|(_, matched)| *matched == Match::Full)
+                .map(|(command, _)| command)
+                .collect();
+            assert_eq!(full, [expected], "{query}");
+        }
+        assert!(matching("esquerda").iter().all(|(_, m)| *m != Match::Full));
     }
 
     fn names(query: &str) -> Vec<Command> {
@@ -626,6 +817,7 @@ mod tests {
                 Command::BottomLeft,
                 Command::LeftThird,
                 Command::LeftTwoThirds,
+                Command::PreviousDisplay,
             ]
         );
     }
@@ -635,7 +827,7 @@ mod tests {
         for query in ["janela", "window", "Janela"] {
             let found = matching(query);
             assert_eq!(found.len(), 19);
-            assert!(found.iter().all(|(_, m)| m.full));
+            assert!(found.iter().all(|(_, m)| *m == Match::Full));
             let order: Vec<Command> = found.iter().map(|(c, _)| *c).collect();
             assert_eq!(order, ALL);
         }
@@ -645,11 +837,11 @@ mod tests {
     fn full_only_on_the_whole_name() {
         let found = matching("maximize");
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0], (Command::Maximize, Match { full: true }));
-        assert_eq!(found[1], (Command::AlmostMaximize, Match { full: false }));
+        assert_eq!(found[0], (Command::Maximize, Match::Full));
+        assert_eq!(found[1], (Command::AlmostMaximize, Match::Start));
         let found = matching("center");
-        assert_eq!(found[0], (Command::CenterThird, Match { full: false }));
-        assert_eq!(found[1], (Command::Center, Match { full: true }));
+        assert_eq!(found[0], (Command::CenterThird, Match::Start));
+        assert_eq!(found[1], (Command::Center, Match::Full));
     }
 
     #[test]
@@ -665,7 +857,7 @@ mod tests {
         for command in ALL {
             for name in command.names() {
                 let found = matching(name);
-                assert!(found.contains(&(command, Match { full: true })), "{name}");
+                assert!(found.contains(&(command, Match::Full)), "{name}");
             }
         }
     }

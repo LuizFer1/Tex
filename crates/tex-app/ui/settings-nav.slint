@@ -1,0 +1,139 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons, FocusRing, SelectionSlide } from "kit/kit.slint";
+
+export struct NavEntry {
+    label: string,
+    icon: image,
+}
+
+component NavItem inherits Rectangle {
+    in property <NavEntry> entry;
+    in property <bool> active;
+    in property <bool> slide;
+    in property <bool> focused;
+    callback clicked();
+
+    height: 36px;
+    border-radius: Tokens.glass ? Tokens.radius-card : 4px;
+    background: touch.has-hover && !root.active ? Tokens.border-2 : transparent;
+    accessible-role: tab;
+    accessible-label: root.entry.label;
+    accessible-item-selected: root.active;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 11px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 18px;
+                height: 18px;
+                source: root.entry.icon;
+                tint: root.active ? Tokens.selected-ink : Tokens.muted;
+                animate tint {
+                    duration: root.slide ? Tokens.motion-fast : 0ms;
+                    easing: cubic-bezier(0.2, 0, 0, 1);
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.label;
+            font-size: Tokens.size-label;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Tokens.selected-ink : Tokens.ink-2;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color {
+                duration: root.slide ? Tokens.motion-fast : 0ms;
+                easing: cubic-bezier(0.2, 0, 0, 1);
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    FocusRing {
+        show: root.focused;
+    }
+}
+
+/// The side menu of the settings window. It is one Tab stop: the up and down arrows move between
+/// its sections.
+export component SettingsNav inherits Rectangle {
+    in property <[NavEntry]> entries;
+    in property <int> current;
+    // Whether the last change came from the keyboard, so the selection slides to it.
+    in-out property <bool> slide;
+    out property <bool> has-focus: scope.has-focus;
+    callback step(int);
+    callback picked(int);
+
+    public function take-focus() {
+        scope.focus();
+    }
+
+    property <length> item-height: 36px;
+    property <length> gap: 2px;
+
+    background: Tokens.paper-2;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Tokens.border;
+    }
+
+    scope := FocusScope {
+        property <bool> keyboard;
+        focus-on-click: false;
+        accessible-role: tab-list;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step(1);
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            self.keyboard = reason == FocusReason.tab-navigation;
+        }
+
+        SelectionSlide {
+            x: 10px;
+            width: parent.width - 21px;
+            height: root.item-height;
+            top: 14px + root.current * (root.item-height + root.gap);
+            slide: root.slide;
+        }
+        VerticalLayout {
+            padding-top: 14px;
+            padding-left: 10px;
+            padding-right: 11px;
+            spacing: root.gap;
+            alignment: start;
+            for entry[index] in root.entries: NavItem {
+                entry: entry;
+                active: root.current == index;
+                slide: root.slide;
+                focused: scope.has-focus && scope.keyboard && root.current == index;
+                clicked => {
+                    root.picked(index);
+                }
+            }
+        }
+    }
+}

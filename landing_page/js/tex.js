@@ -73,7 +73,7 @@ self.Tex = (() => {
       this.el = { tab: q('.tab span'), win: q('.win'), chip: q('.chip'), input: q('input'), seg: q('.seg'), list: q('.list'), foot: q('.foot') };
       this.el.input.addEventListener('input', () => { this.typed(this.el.input.value); });
       this.el.input.addEventListener('keydown', e => this.key(e));
-      this.el.seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this.filter = b.dataset.f; this.sel = 0; this.render(); } });
+      this.el.seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this.filter = b.dataset.f; this.sel = null; this.render(); } });
       this.el.list.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const r = e.target.closest('[data-i]'); if (r && +r.dataset.i !== this.sel) this.select(+r.dataset.i, false); });
       this.el.list.addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) { this.select(+r.dataset.i, false); this.run(e.ctrlKey ? 'folder' : 'open'); } });
       this.el.foot.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.classList.contains('main') ? this.run('open') : this.toggleActs(); });
@@ -84,7 +84,7 @@ self.Tex = (() => {
     typed(value) {
       const word = !this.chip && value.match(WORD);
       if (word) { this.chip = word[1].toLowerCase(); value = value.slice(word[0].length); this.el.input.value = value; }
-      this.text = value; this.sel = 0; this.chosen = 0; this.armed = null; this.acts = null;
+      this.text = value; this.sel = null; this.chosen = 0; this.armed = null; this.acts = null;
       this.render();
     }
 
@@ -114,9 +114,12 @@ self.Tex = (() => {
       const titles = { apps: 'app-window-fill', files: 'file-fill', folders: 'folder-simple-fill' };
       const cat = (c, max) => { if (by[c].length) groups.push({ title: say(...label[c]), icon: titles[c], n: by[c].length, shown: Math.min(max, by[c].length), items: by[c].slice(0, max).map(file) }); };
       if (this.filter !== 'all') { cat(this.filter, 40); return groups; }
-      const commands = (list, is, title, i, full) => { const items = list.filter(c => c[1] === full).map(c => ({ is, i: c[0] })); if (!items.length) return; const last = groups.at(-1); last && last.title === title ? last.items.push(...items) : groups.push({ title, icon: i, items }); };
-      const both = full => { commands(a.system, 'system', say('Sistema', 'System'), 'power-duotone', full); commands(a.window, 'window', say('Janela · esta página', 'Window · this page'), 'monitor-fill', full); };
-      both(true); cat('apps', 4); both(false); cat('files', 5); cat('folders', 4);
+      // Como no app: um grupo com nome completo vai para o topo; os outros, depois dos apps, ou no fim quando so um erro de digitacao os achou.
+      const order = a.order || ['system', 'window'], isFull = is => a[is].some(c => c[1]);
+      const looks = { system: [say('Sistema', 'System'), 'power-duotone'], window: [say('Janela · esta página', 'Window · this page'), 'monitor-fill'] };
+      const put = full => { for (const is of order) if (a[is].length && isFull(is) === full) groups.push({ title: looks[is][0], icon: looks[is][1], items: a[is].map(c => ({ is, i: c[0] })) }); };
+      this.sure = a.sure || order.some(isFull); this.typo = a.typo;
+      put(true); cat('apps', 4); if (!a.typo) put(false); cat('files', 5); cat('folders', 4); if (a.typo) put(false);
       return groups;
     }
     row(item, i) {
@@ -130,10 +133,17 @@ self.Tex = (() => {
       if (item.is === 'suggest') return line(tile([item.gen ? 'arrows-clockwise-duotone' : 'copy-duotone', '--app']), item.name, item.detail);
       return line(tile(['clipboard-text-duotone', '--app']), item.text);
     }
+    /** A linha escolhida numa lista nova: o primeiro resultado, a nao ser que o comando do topo seja certo. */
+    first() {
+      const command = x => x.is === 'system' || x.is === 'window', top = this.items[0];
+      if (!top || !command(top) || this.sure) return 0;
+      const file = this.items.findIndex(x => !command(x));
+      return file >= 0 ? file : this.typo && !(top.is === 'system' && T.system[top.i].asks) ? -1 : 0;
+    }
     render() {
       const groups = this.view(), en = T.lang === 'en';
       this.items = [...(this.card ? [{ is: 'card', card: this.card }] : []), ...groups.flatMap(g => g.items)];
-      this.sel = Math.max(0, Math.min(this.sel, this.items.length - 1));
+      this.sel = this.sel === null ? this.first() : Math.min(this.sel, Math.max(0, this.items.length - 1));
       const { el } = this; let i = 0, html = '';
       if (this.kind === 'home') html += `<div class="hello"><img src="assets/mascote/tex-busca.svg" alt=""><div><p><strong>${say('Digite um nome, uma conta ou um comando', 'Type a name, a sum or a command')}</strong></p><code>${say('gerar cpf · limpar · 15% de 320 · metade esquerda', 'generate cpf · clean · 15% of 320 · left half')}</code></div></div>`;
       if (this.card) html += this.row(this.items[i], i++);
@@ -161,7 +171,7 @@ self.Tex = (() => {
     }
     select(i, scroll = true) {
       if (!this.items.length) return;
-      this.sel = (i + this.items.length) % this.items.length; this.armed = null; this.acts = null;
+      this.sel = this.sel < 0 && i < 0 ? this.items.length - 1 : (i + this.items.length) % this.items.length; this.armed = null; this.acts = null;
       const item = this.items[this.sel];
       if (item.is === 'clip' && item.i !== this.chosen) { this.chosen = item.i; const keep = this.sel; this.render(); this.sel = Math.min(keep, this.items.length - 1); }
       const armed = this.el.list.querySelector('.armed');
@@ -218,8 +228,8 @@ self.Tex = (() => {
       else if (ctrl && e.shiftKey && key.toLowerCase() === 'c') { done(); if (this.items[this.sel]?.is === 'file') this.run('path'); }
       else if (ctrl && key.toLowerCase() === 'd') { done(); if (this.items[this.sel]?.is === 'file') this.run('star'); }
       else if (key === 'Escape') { if (this.armed !== null) { done(); this.armed = null; const k = this.sel; this.render(); this.select(k, false); } else if (this.query.trim()) { done(); this.set(''); } else if (this.onclose) { done(); this.close(); } }
-      else if (key === 'Backspace' && this.chip && this.el.input.selectionStart === 0 && this.el.input.selectionEnd === 0) { done(); const word = this.chip; this.chip = ''; this.el.input.value = word + this.text; this.text = word + this.text; this.sel = 0; this.render(); this.el.input.setSelectionRange(word.length, word.length); }
-      else if (key === 'Tab' && !e.shiftKey && this.query.trim() && !this.chip) { const all = ['all', ...CATS], at = all.indexOf(this.filter); if (at < 3) { done(); this.filter = all[at + 1]; this.sel = 0; this.render(); } }
+      else if (key === 'Backspace' && this.chip && this.el.input.selectionStart === 0 && this.el.input.selectionEnd === 0) { done(); const word = this.chip; this.chip = ''; this.el.input.value = word + this.text; this.text = word + this.text; this.sel = null; this.render(); this.el.input.setSelectionRange(word.length, word.length); }
+      else if (key === 'Tab' && !e.shiftKey && this.query.trim() && !this.chip) { const all = ['all', ...CATS], at = all.indexOf(this.filter); if (at < 3) { done(); this.filter = all[at + 1]; this.sel = null; this.render(); } }
     }
     close() { if (this.onclose) this.onclose(); }
   };

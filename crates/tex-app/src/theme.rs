@@ -40,6 +40,8 @@ pub struct Colors {
     pub control_off_2: u32,
     pub warn: u32,
     pub warn_text: u32,
+    /// The warning icon of the copy notice, whose background is `ink`.
+    pub warn_on_ink: u32,
     pub danger: u32,
     pub danger_hover: u32,
     pub danger_bg: u32,
@@ -158,6 +160,7 @@ pub const MASCOT: Design = Design {
         control_off_2: 0xD9C58D,
         warn: 0xF5A623,
         warn_text: 0x9C6400,
+        warn_on_ink: 0xF5A623,
         danger: 0xD6452B,
         danger_hover: 0xB3321B,
         danger_bg: 0xFBE3DC,
@@ -220,6 +223,7 @@ pub const MASCOT: Design = Design {
         control_off_2: 0x5A4C30,
         warn: 0xF5A623,
         warn_text: 0xF5A623,
+        warn_on_ink: 0x9C6400,
         danger: 0xF26A4E,
         danger_hover: 0xD6452B,
         danger_bg: 0x4A211A,
@@ -280,7 +284,7 @@ pub const MASCOT: Design = Design {
         size_search: 24.0,
         size_history_input: 18.0,
         size_title: 20.0,
-        size_banner: 18.0,
+        size_banner: 16.0,
         size_result: 15.0,
         size_tab: 15.0,
         size_label: 14.0,
@@ -569,6 +573,11 @@ mod tests {
     fn the_glass_muted_text_is_readable() {
         assert!(contrast(GLASS.light.muted, GLASS.light.paper_bottom) >= 4.5);
         assert!(contrast(GLASS.dark.muted, GLASS.dark.paper_bottom) >= 4.5);
+        for design in DESIGNS {
+            for colors in [&design.light, &design.dark] {
+                assert!(contrast(colors.warn_on_ink, colors.ink) >= 3.0);
+            }
+        }
     }
 
     #[test]

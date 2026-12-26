@@ -68,6 +68,13 @@ pub fn should_capture(facts: &ClipFacts, settings: &CaptureSettings) -> Decision
     }
 }
 
+/// Whether a picture of the screen the user asked Tex for is kept: always, unless the history is
+/// paused or does not keep images. The item size limit and the ignored apps are about what other
+/// programs copy.
+pub fn keeps_screenshot(settings: &CaptureSettings) -> bool {
+    !settings.paused && settings.capture_images
+}
+
 /// Exe names compared the way Windows compares file names: without case, accents included.
 pub fn same_app(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
@@ -268,6 +275,24 @@ mod tests {
             should_capture(&image, &settings),
             Decision::Skip(Skip::NoContent)
         );
+    }
+
+    #[test]
+    fn a_screenshot_is_kept_unless_paused_or_without_images() {
+        let on = CaptureSettings {
+            max_item_bytes: 0,
+            ignored_apps: vec!["tex.exe".into()],
+            ..settings()
+        };
+        assert!(keeps_screenshot(&on));
+        assert!(!keeps_screenshot(&CaptureSettings {
+            paused: true,
+            ..on.clone()
+        }));
+        assert!(!keeps_screenshot(&CaptureSettings {
+            capture_images: false,
+            ..on
+        }));
     }
 
     #[test]

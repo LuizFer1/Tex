@@ -1,6 +1,9 @@
+use std::sync::LazyLock;
+
 use tex_platform::BinInfo;
 
-use crate::cmd_match::{Match, score};
+use crate::cmd_match::{self, Fit, Matcher, Query, Terms, score};
+use crate::mask_cmd;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
@@ -29,7 +32,46 @@ pub const ALL: [Command; 10] = [
     Command::ToggleDark,
 ];
 
+static MATCHERS: LazyLock<[Matcher; 10]> = LazyLock::new(|| ALL.map(Command::matcher));
+
 const KEYWORDS: [&str; 2] = ["sistema", "system"];
+/// What may come before a phrase, as in "colocar o pc para dormir".
+const VERBS: [&str; 14] = [
+    "poe", "faz", "por", "in", "into", "fazer", "colocar", "botar", "deixar", "entrar", "dar",
+    "go", "put", "enter",
+];
+/// The same for the theme only, because "desligar" and "off" say more in the other commands.
+const THEME_VERBS: [&str; 27] = [
+    "tirar",
+    "sair",
+    "alternar",
+    "ativar",
+    "desativar",
+    "ligar",
+    "desligar",
+    "habilitar",
+    "usar",
+    "colocar",
+    "botar",
+    "deixar",
+    "mudar",
+    "trocar",
+    "voltar",
+    "toggle",
+    "turn",
+    "on",
+    "off",
+    "enable",
+    "disable",
+    "activate",
+    "use",
+    "switch",
+    "change",
+    "set",
+    "go",
+];
+/// What the command acts on, which may join its name in any of its forms.
+const PC: [&str; 1] = ["pc"];
 
 impl Command {
     /// Portuguese and English names.
@@ -48,12 +90,215 @@ impl Command {
         }
     }
 
+    /// Other Portuguese and English ways to ask for it. One word alone is only used when nothing
+    /// else could be meant by it.
+    pub fn synonyms(self) -> [&'static [&'static str]; 2] {
+        match self {
+            Command::Lock => [
+                &[
+                    "travar tela",
+                    "bloquear tela",
+                    "trancar tela",
+                    "bloquear pc",
+                    "travar pc",
+                    "trancar pc",
+                    "trocar usuário",
+                    "mudar de usuário",
+                    "trocar de conta",
+                    "tela de bloqueio",
+                    "bloquear sessão",
+                    "alternar usuário",
+                ],
+                &[
+                    "lock screen",
+                    "lock pc",
+                    "lock computer",
+                    "switch user",
+                    "change user",
+                    "switch account",
+                    "lock session",
+                ],
+            ],
+            Command::Sleep => [
+                &[
+                    "modo de suspensão",
+                    "modo dormir",
+                    "suspender pc",
+                    "colocar para dormir",
+                    "modo de espera",
+                ],
+                &["sleep mode", "go to sleep", "suspend pc"],
+            ],
+            Command::Hibernate => [
+                &["modo de hibernação", "hibernar pc"],
+                &["hibernate pc", "hibernate computer", "hibernation mode"],
+            ],
+            Command::ScreenOff => [
+                &[
+                    "apagar tela",
+                    "desligar monitor",
+                    "apagar monitor",
+                    "desligar todos os monitores",
+                    "desligar monitores",
+                    "apagar telas",
+                ],
+                &[
+                    "screen off",
+                    "turn off monitor",
+                    "turn off display",
+                    "switch off screen",
+                    "turn off monitors",
+                    "turn off all monitors",
+                ],
+            ],
+            Command::SignOut => [
+                &[
+                    "deslogar",
+                    "fazer logoff",
+                    "encerrar sessão",
+                    "fechar sessão",
+                    "finalizar sessão",
+                    "sair da sessão",
+                    "sair do usuário",
+                    "sair do windows",
+                    "deslogar da conta",
+                ],
+                &[
+                    "logoff",
+                    "log off",
+                    "logout",
+                    "log out",
+                    "sign off",
+                    "end session",
+                    "sign out of account",
+                ],
+            ],
+            Command::Restart => [
+                &[
+                    "reiniciar pc",
+                    "reiniciar computador",
+                    "reinicializar",
+                    "resetar pc",
+                    "reboot",
+                ],
+                &["reboot", "restart pc", "restart computer", "reset pc"],
+            ],
+            Command::ShutDown => [
+                &[
+                    "desligar pc",
+                    "desligar computador",
+                    "desligar máquina",
+                    "desligar tudo",
+                    "encerrar windows",
+                    "shutdown",
+                ],
+                &[
+                    "shutdown",
+                    "power off",
+                    "poweroff",
+                    "power down",
+                    "shut off",
+                    "turn off pc",
+                    "turn off computer",
+                    "switch off pc",
+                ],
+            ],
+            Command::EmptyBin => [
+                &[
+                    "limpar lixeira",
+                    "apagar lixeira",
+                    "excluir lixeira",
+                    "esvaziar lixeira do windows",
+                    "deletar lixeira",
+                ],
+                &[
+                    "empty trash",
+                    "empty trash can",
+                    "empty bin",
+                    "clear recycle bin",
+                    "clear trash",
+                    "clean recycle bin",
+                    "delete trash",
+                    "delete recycle bin",
+                ],
+            ],
+            Command::OpenBin => [
+                &["ver lixeira", "mostrar lixeira", "ir para lixeira"],
+                &[
+                    "show recycle bin",
+                    "open trash",
+                    "open bin",
+                    "view recycle bin",
+                    "show bin",
+                    "go to recycle bin",
+                ],
+            ],
+            Command::ToggleDark => [
+                &[
+                    "modo escuro",
+                    "modo claro",
+                    "modo noturno",
+                    "modo dark",
+                    "tema escuro",
+                    "tema claro",
+                    "mudar tema",
+                    "trocar tema",
+                    "mudar aparência",
+                    "tema dark",
+                ],
+                &[
+                    "dark mode",
+                    "light mode",
+                    "night mode",
+                    "dark theme",
+                    "light theme",
+                    "change theme",
+                    "switch theme",
+                ],
+            ],
+        }
+    }
+
     /// Whether the first Enter only arms the row and a second, new key press runs it.
     pub fn confirms(self) -> bool {
         matches!(
             self,
             Command::SignOut | Command::Restart | Command::ShutDown | Command::EmptyBin
         )
+    }
+
+    /// Phrases that find it but could also mean something else, so they never match in full.
+    fn loose(self) -> &'static [&'static str] {
+        match self {
+            Command::Sleep => &["dormir", "suspensão", "standby"],
+            Command::Hibernate => &["hibernação", "hibernation"],
+            Command::ShutDown => &["turn off"],
+            Command::EmptyBin | Command::OpenBin => &["trash"],
+            Command::ToggleDark => &["tema", "theme", "tela escura", "dark screen"],
+            _ => &[],
+        }
+    }
+
+    /// Words that may join the name: the power commands act on the computer.
+    pub fn optional(self) -> &'static [&'static [&'static str]] {
+        match self {
+            Command::EmptyBin | Command::OpenBin => &[],
+            Command::ToggleDark => &[&THEME_VERBS, &PC],
+            _ => &[&VERBS, &PC],
+        }
+    }
+
+    fn matcher(self) -> Matcher {
+        Terms {
+            names: &self.names(),
+            synonyms: &self.synonyms().concat(),
+            loose: self.loose(),
+            keywords: &KEYWORDS,
+            optional: self.optional(),
+            exact_phrases: &["tela escura", "dark screen"],
+            ..Terms::default()
+        }
+        .compile()
     }
 
     /// The position in [`ALL`], which is what the popup row carries.
@@ -71,11 +316,7 @@ impl Command {
 
     /// The name in the interface language, capitalized, as the row shows it.
     pub fn title(self, english: bool) -> String {
-        let name = self.names()[usize::from(english)];
-        let mut letters = name.chars();
-        letters.next().map_or_else(String::new, |first| {
-            first.to_uppercase().chain(letters).collect()
-        })
+        cmd_match::title(self.names()[usize::from(english)])
     }
 
     /// The name in the other language, shown beside the title.
@@ -84,12 +325,28 @@ impl Command {
     }
 }
 
-/// The commands that fit the query, in table order, with whether each matched by its whole name.
-/// Without `hibernate` the Hibernate command is left out.
-pub fn matching(query: &str, hibernate: bool) -> Vec<(Command, Match)> {
-    ALL.iter()
-        .filter(|&&command| hibernate || command != Command::Hibernate)
-        .filter_map(|&command| score(query, &command.names(), &KEYWORDS).map(|m| (command, m)))
+/// The commands of this machine: without `hibernate` the Hibernate command is left out.
+pub fn available(hibernate: bool) -> impl Iterator<Item = Command> {
+    ALL.into_iter()
+        .filter(move |&command| hibernate || command != Command::Hibernate)
+}
+
+/// Whether a query that starts with the word of a text command asks for one of these instead, as
+/// "limpar lixeira" does, so the word must stay text.
+pub fn claims(query: &str) -> bool {
+    mask_cmd::split_chip(query).is_some_and(|(_, rest)| {
+        rest.trim_end().chars().count() >= 3
+            && Query::new(query)
+                .is_some_and(|query| query.has_many_words() && !matching(&query, true).is_empty())
+    })
+}
+
+/// The commands that fit the query, in table order, with how well each one does.
+pub fn matching(query: &Query, hibernate: bool) -> Vec<(Command, Fit)> {
+    ALL.into_iter()
+        .zip(MATCHERS.iter())
+        .filter(|(command, _)| hibernate || *command != Command::Hibernate)
+        .filter_map(|(command, matcher)| Some((command, score(query, matcher)?)))
         .collect()
 }
 
@@ -169,6 +426,67 @@ impl BinCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd_match::Match;
+
+    fn matching(query: &str, hibernate: bool) -> Vec<(Command, Fit)> {
+        Query::new(query).map_or_else(Vec::new, |query| super::matching(&query, hibernate))
+    }
+
+    #[test]
+    fn synonyms_find_their_command_in_full() {
+        for (query, expected) in [
+            ("desligar pc", Command::ShutDown),
+            ("desligar o computador", Command::ShutDown),
+            ("shutdown", Command::ShutDown),
+            ("reboot", Command::Restart),
+            ("travar tela", Command::Lock),
+            ("apagar a tela", Command::ScreenOff),
+            ("limpar lixeira", Command::EmptyBin),
+            ("modo escuro", Command::ToggleDark),
+            ("logoff", Command::SignOut),
+        ] {
+            let full: Vec<Command> = matching(query, true)
+                .into_iter()
+                .filter(|(_, matched)| matched.full())
+                .map(|(command, _)| command)
+                .collect();
+            assert_eq!(full, [expected], "{query}");
+        }
+    }
+
+    #[test]
+    fn typing_mistakes_find_without_a_full_match() {
+        for query in ["deslgiar", "reinicar", "bloqear", "suspennder"] {
+            let found = matching(query, true);
+            assert!(!found.is_empty(), "{query}");
+            assert!(found.iter().all(|(_, m)| m.level == Match::Typo), "{query}");
+        }
+    }
+
+    #[test]
+    fn common_words_alone_are_never_full() {
+        for query in ["tela", "lixeira", "computador", "monitor", "screen", "modo"] {
+            assert!(
+                matching(query, true).iter().all(|(_, m)| !m.full()),
+                "{query}"
+            );
+        }
+        assert!(commands("computador", true).is_empty());
+    }
+
+    #[test]
+    fn only_a_command_phrase_keeps_the_word_of_a_text_command() {
+        assert!(claims("limpar lixeira"));
+        assert!(claims("limpar a lixeira"));
+        assert!(claims("limpar lix"));
+        assert!(!claims("limpar"));
+        assert!(!claims("limpar "));
+        assert!(!claims("limpar li"));
+        assert!(!claims("limpar uma"));
+        assert!(!claims("limpar 123.456.789-09"));
+        assert!(!claims("gerar cpf"));
+        assert!(!claims("esvaziar lixeira"));
+    }
 
     fn commands(query: &str, hibernate: bool) -> Vec<Command> {
         matching(query, hibernate)
@@ -189,7 +507,7 @@ mod tests {
             for name in command.names() {
                 let found = matching(name, true);
                 let hit = found.iter().find(|(other, _)| *other == command);
-                assert!(hit.is_some_and(|(_, m)| m.full), "{name}");
+                assert!(hit.is_some_and(|(_, m)| m.full()), "{name}");
             }
         }
     }
@@ -212,24 +530,24 @@ mod tests {
     }
 
     #[test]
-    fn des_finds_shut_down_and_screen_off() {
+    fn des_finds_every_command_that_starts_with_it() {
         assert_eq!(
             commands("des", true),
-            [Command::ScreenOff, Command::ShutDown]
+            [Command::ScreenOff, Command::SignOut, Command::ShutDown]
         );
     }
 
     #[test]
     fn desligar_is_full_only_for_shut_down() {
         let found = matching("desligar", true);
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
         for (command, matched) in found {
-            assert_eq!(matched.full, command == Command::ShutDown, "{command:?}");
+            assert_eq!(matched.full(), command == Command::ShutDown, "{command:?}");
         }
         let found = matching("desligar tela", true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, Command::ScreenOff);
-        assert!(found[0].1.full);
+        assert!(found[0].1.full());
     }
 
     #[test]
@@ -237,7 +555,7 @@ mod tests {
         for keyword in ["sistema", "system", "SISTEMA"] {
             let found = matching(keyword, true);
             assert_eq!(found.len(), ALL.len());
-            assert!(found.iter().all(|(_, m)| m.full));
+            assert!(found.iter().all(|(_, m)| m.full()));
         }
     }
 

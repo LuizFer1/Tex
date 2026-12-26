@@ -1,0 +1,24 @@
+/// What each text command does, by its index in text_cmd::ALL.
+export global CommandText {
+    public pure function about(command: int) -> string {
+        if command == 0 {
+            return @tr("takes the mask off a text");
+        }
+        if command == 1 {
+            return @tr("puts a mask on a text");
+        }
+        return @tr("CPF, CNPJ, password and more");
+    }
+
+    /// What a capture command takes, by its index in capture_cmd::ALL. `front` tells whether a
+    /// window was in front when Tex opened.
+    public pure function capture(command: int, front: bool) -> string {
+        if command == 0 {
+            return @tr("region or window");
+        }
+        if command == 1 {
+            return front ? @tr("the monitor of the window in use") : @tr("the monitor Tex opened on");
+        }
+        return @tr("in one picture");
+    }
+}

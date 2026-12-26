@@ -1,8 +1,9 @@
-import { Tokens } from "../theme.slint";
+import { Tokens, Controls } from "../theme.slint";
 import { FocusRing } from "focus.slint";
 import { Icon } from "icon.slint";
 
-export enum ButtonKind { primary, secondary, tertiary, danger, danger-filled }
+// `quiet` has no edge until the pointer is on it, and shows its `tip` beside it.
+export enum ButtonKind { primary, secondary, tertiary, quiet, danger, danger-filled }
 
 export component Button inherits Rectangle {
     in property <string> text;
@@ -18,8 +19,8 @@ export component Button inherits Rectangle {
     property <bool> keyboard;
     property <bool> filled: root.kind == ButtonKind.primary || root.kind == ButtonKind.danger-filled;
     property <bool> dangerous: root.kind == ButtonKind.danger || root.kind == ButtonKind.danger-filled;
-    property <color> base: root.kind == ButtonKind.primary ? Tokens.action : root.dangerous ? (touch.has-hover ? Tokens.danger-hover : Tokens.danger) : root.kind == ButtonKind.tertiary ? Tokens.control-off : Tokens.ink;
-    property <color> label: root.on-banner ? Tokens.banner-ink : root.filled ? Tokens.on-action : root.kind == ButtonKind.danger ? Tokens.danger : Tokens.ink;
+    property <color> base: root.kind == ButtonKind.primary ? Tokens.action : root.dangerous ? (touch.has-hover ? Tokens.danger-hover : Tokens.danger) : root.kind == ButtonKind.tertiary ? Tokens.control-off : root.kind == ButtonKind.quiet ? transparent : Controls.edge;
+    property <color> label: root.on-banner ? Tokens.banner-ink : root.filled ? Tokens.on-action : root.kind == ButtonKind.danger ? Tokens.danger : root.kind == ButtonKind.quiet && !touch.has-hover ? Tokens.muted : Tokens.ink;
 
     height: 30px;
     min-width: max(30px, content.min-width);
@@ -63,6 +64,21 @@ export component Button inherits Rectangle {
             font-weight: 500;
             color: root.label;
             vertical-alignment: center;
+        }
+    }
+
+    if root.kind == ButtonKind.quiet && root.tip != "" && root.enabled && (touch.has-hover || (focus.has-focus && root.keyboard)): Rectangle {
+        x: -self.width - 6px;
+        y: (parent.height - self.height) / 2;
+        width: tip-label.preferred-width + 14px;
+        height: 22px;
+        border-radius: Tokens.radius-control;
+        background: Tokens.ink;
+        tip-label := Text {
+            text: root.tip;
+            font-size: Tokens.size-desc;
+            font-weight: 500;
+            color: Tokens.paper;
         }
     }
 

@@ -1,5 +1,9 @@
 #![allow(dead_code)]
 
+#[path = "../../../crates/tex-app/src/capture_cmd.rs"]
+mod capture_cmd;
+#[path = "../../../crates/tex-app/src/catalog.rs"]
+mod catalog;
 #[path = "../../../crates/tex-app/src/cmd_match.rs"]
 mod cmd_match;
 #[path = "../../../crates/tex-app/src/gen_cmd.rs"]
@@ -8,10 +12,21 @@ mod gen_cmd;
 mod mask_cmd;
 #[path = "../../../crates/tex-app/src/sys_cmd.rs"]
 mod sys_cmd;
+#[path = "../../../crates/tex-app/src/text_cmd.rs"]
+mod text_cmd;
 #[path = "../../../crates/tex-app/src/window_cmd.rs"]
 mod window_cmd;
 
 mod results {
+    /// The groups of commands `catalog.rs` names.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Category {
+        Window,
+        System,
+        Text,
+        Capture,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Selection {
         Answer,
@@ -32,9 +47,12 @@ mod results {
 
 use std::cell::RefCell;
 
+use catalog::{Available, Found};
+use cmd_match::Match;
 use jiff::{Timestamp, tz::TimeZone};
 use tex_calc::{AnswerKind, Context, Locale};
 use tex_index::{MatchKind, Query};
+use results::Category;
 use tex_mask::{GenOptions, Random};
 
 #[link(wasm_import_module = "env")]
@@ -224,14 +242,41 @@ fn card(expression: &str, result: &str, copy: &str, note: &str, extra: &str) -> 
     )
 }
 
+/// How many commands that did not match in full show beside other results, as in the app.
+const PARTIAL_ROWS: usize = 3;
+
+/// The commands of the groups the page shows, as the app finds and orders them. Beside `hits`,
+/// the ones that did not match in full are limited, one from each group in turn.
+fn commands_for(query: &cmd_match::Query, hits: bool) -> Vec<Found> {
+    let available = Available {
+        windows: true,
+        system: Some(false),
+        capture: false,
+    };
+    let mut groups = catalog::find(&[Category::System, Category::Window], query, available);
+    if hits {
+        let full = |found: &Found| found.commands.iter().filter(|c| c.1 == Match::Full).count();
+        let mut kept: Vec<usize> = groups.iter().map(full).collect();
+        let mut places = PARTIAL_ROWS;
+        for _ in 0..PARTIAL_ROWS {
+            for (found, kept) in groups.iter().zip(&mut kept) {
+                if places > 0 && *kept < found.commands.len() {
+                    *kept += 1;
+                    places -= 1;
+                }
+            }
+        }
+        for (found, kept) in groups.iter_mut().zip(kept) {
+            found.commands.truncate(kept);
+        }
+        groups.retain(|found| !found.commands.is_empty());
+    }
+    groups
+}
+
 fn plain(query: &str, zone: &str, now_ms: f64, english: bool) -> String {
     let answer = calculate(query, zone, now_ms, english);
-    let system = sys_cmd::matching(query, false)
-        .into_iter()
-        .map(|(command, found)| format!("[{},{}]", command.index(), found.full));
-    let window = window_cmd::matching(query)
-        .into_iter()
-        .map(|(command, found)| format!("[{},{}]", command.index(), found.full));
+    let typed = cmd_match::Query::new(query);
     let hits = STATE.with_borrow(|state| {
         let Some(query) = Query::parse(query) else {
             return Vec::new();
@@ -250,11 +295,38 @@ fn plain(query: &str, zone: &str, now_ms: f64, english: bool) -> String {
         hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         hits.into_iter().map(|(_, index)| index.to_string()).collect()
     });
+    let groups = typed
+        .as_ref()
+        .map_or_else(Vec::new, |typed| commands_for(typed, !hits.is_empty()));
+    let rows = |group: Category| {
+        let found = groups.iter().find(|found| found.group == group);
+        let commands = found.map_or(&[][..], |found| &found.commands);
+        list(
+            commands
+                .iter()
+                .map(|(command, level)| format!("[{},{}]", command.index(), *level == Match::Full)),
+        )
+    };
+    let order = groups.iter().map(|found| {
+        text(if found.group == Category::System {
+            "system"
+        } else {
+            "window"
+        })
+    });
+    let typo = groups.iter().any(|found| found.best.level == Match::Typo);
+    let sure = match (typed.as_ref(), groups.as_slice()) {
+        (Some(typed), [found]) => {
+            matches!(found.commands[..], [(command, Match::Start)] if command.begins_safely(typed))
+        }
+        _ => false,
+    };
     format!(
-        "{{\"kind\":\"search\",\"card\":{},\"system\":{},\"window\":{},\"hits\":{}}}",
+        "{{\"kind\":\"search\",\"card\":{},\"system\":{},\"window\":{},\"order\":{},\"typo\":{typo},\"sure\":{sure},\"hits\":{}}}",
         answer.unwrap_or_else(|| "null".to_owned()),
-        list(system),
-        list(window),
+        rows(Category::System),
+        rows(Category::Window),
+        list(order),
         list(hits),
     )
 }

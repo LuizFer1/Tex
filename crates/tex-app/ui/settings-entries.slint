@@ -1,5 +1,5 @@
 import { Tokens } from "theme.slint";
-import { Icon, Icons, Button, ButtonKind, TextField, TextLink, Kicker, Paragraph, SelectionRing } from "kit/kit.slint";
+import { Icon, Icons, Button, ButtonKind, TextField, Kicker, Paragraph, SelectionRing } from "kit/kit.slint";
 
 // `builtin` is 0 for an entry made of a regular expression, else the code `summary` describes.
 // `error` is 0 when the entry works, else the code `message` explains.
@@ -12,8 +12,8 @@ export struct EntryRow {
 
 component EntryNote inherits HorizontalLayout {
     in property <string> text;
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
     padding-bottom: 10px;
     spacing: 6px;
     VerticalLayout {
@@ -65,7 +65,9 @@ export component EntryList inherits Rectangle {
 
     property <length> name-width: 120px;
     property <length> gap: 10px;
-    property <length> inset: 12px;
+    property <length> inset: 16px;
+    // Edit and Delete as icons. While a row asks they are wider, and its text must not wrap again.
+    property <length> controls-width: 62px;
     // A boxed field starts this much before its text, so the text keeps the column.
     property <length> field-inset: 8px;
     property <length> field-gap: 8px;
@@ -88,11 +90,11 @@ export component EntryList inherits Rectangle {
     background: Tokens.field;
     border-width: Tokens.border-control;
     border-color: Tokens.border;
-    border-radius: Tokens.radius-control;
+    border-radius: Tokens.radius-window;
 
     VerticalLayout {
         HorizontalLayout {
-            height: 30px;
+            height: 34px;
             padding-left: root.inset;
             padding-right: root.inset;
             spacing: root.gap;
@@ -137,7 +139,7 @@ export component EntryList inherits Rectangle {
                 height: 1px;
                 background: Tokens.border-2;
             }
-            if Tokens.glass && (root.editing == index || root.confirming == index): Rectangle {
+            if Tokens.glass && root.editing == index: Rectangle {
                 height: 0px;
                 Rectangle {
                     x: 4px;
@@ -149,69 +151,93 @@ export component EntryList inherits Rectangle {
                     SelectionRing {}
                 }
             }
-            if root.editing != index: HorizontalLayout {
+            if root.editing != index: row := Rectangle {
                 property <bool> asking: root.confirming == index;
-                height: 44px;
-                padding-left: root.inset;
-                padding-right: 8px;
-                spacing: root.gap;
-                Text {
-                    width: root.name-width;
-                    text: entry.name;
-                    font-family: Tokens.mono-font;
-                    font-size: Tokens.size-body;
-                    font-weight: 600;
-                    color: entry.error != 0 && !asking ? Tokens.muted : Tokens.ink;
-                    vertical-alignment: center;
-                    overflow: elide;
+                // Grows with a pattern of more than one line, and keeps the height while it asks.
+                height: max(44px, detail.preferred-height + 20px);
+                if Tokens.glass && row.asking: Rectangle {
+                    x: 4px;
+                    width: parent.width - 8px;
+                    border-radius: Tokens.radius-card;
+                    background: Tokens.selection;
+                    SelectionRing {}
                 }
-                if asking: Text {
-                    horizontal-stretch: 1;
-                    text: root.delete-question;
-                    font-size: Tokens.size-body;
-                    color: Tokens.ink;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                if !asking: Text {
-                    horizontal-stretch: 1;
-                    text: entry.builtin == 0 ? entry.pattern : root.summary(entry.builtin);
-                    font-family: entry.builtin == 0 ? Tokens.mono-font : Tokens.ui-font;
-                    font-size: entry.builtin == 0 ? Tokens.size-path : Tokens.size-body;
-                    color: entry.builtin == 0 ? Tokens.muted : Tokens.ink-2;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                // The same two controls in both states, so the focused one is never destroyed:
-                // Delete turns into Cancel under the pointer and Edit into the confirmation.
                 HorizontalLayout {
-                    horizontal-stretch: 0;
-                    spacing: 2px;
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            kind: asking ? ButtonKind.danger-filled : ButtonKind.secondary;
-                            text: asking ? @tr("Delete") : @tr("Edit");
-                            clicked => {
-                                if asking {
-                                    root.confirming = -1;
-                                    root.delete(index);
-                                } else {
-                                    root.confirming = -1;
-                                    root.edit-name = entry.name;
-                                    root.edit-pattern = entry.builtin == 0 ? entry.pattern : "";
-                                    root.editing = index;
+                    padding-left: root.inset;
+                    padding-right: 8px;
+                    spacing: root.gap;
+                    Text {
+                        width: root.name-width;
+                        text: entry.name;
+                        font-family: Tokens.mono-font;
+                        font-size: Tokens.size-body;
+                        font-weight: 600;
+                        color: entry.error != 0 && !row.asking ? Tokens.muted : Tokens.ink;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        if row.asking: Text {
+                            x: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.delete-question;
+                            font-size: Tokens.size-body;
+                            color: Tokens.ink;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        detail := Text {
+                            x: 0px;
+                            width: row.width - root.inset - root.name-width - 2 * root.gap - root.controls-width - 8px;
+                            height: self.preferred-height;
+                            visible: !row.asking;
+                            text: entry.builtin == 0 ? entry.pattern : root.summary(entry.builtin);
+                            font-family: entry.builtin == 0 ? Tokens.mono-font : Tokens.ui-font;
+                            font-size: entry.builtin == 0 ? Tokens.size-path : Tokens.size-body;
+                            color: entry.builtin == 0 ? Tokens.muted : Tokens.ink-2;
+                            wrap: entry.builtin == 0 ? char-wrap : word-wrap;
+                        }
+                    }
+                    // The same two controls in both states, so the focused one is never destroyed:
+                    // Delete turns into Cancel under the pointer and Edit into the confirmation, the
+                    // only red one.
+                    HorizontalLayout {
+                        horizontal-stretch: 0;
+                        spacing: row.asking ? 6px : 2px;
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                kind: row.asking ? ButtonKind.danger-filled : ButtonKind.quiet;
+                                has-icon: !row.asking;
+                                icon: Icons.pencil;
+                                text: row.asking ? @tr("Delete") : "";
+                                tip: row.asking ? "" : @tr("Edit {0}", entry.name);
+                                clicked => {
+                                    if row.asking {
+                                        root.confirming = -1;
+                                        root.delete(index);
+                                    } else {
+                                        root.confirming = -1;
+                                        root.edit-name = entry.name;
+                                        root.edit-pattern = entry.builtin == 0 ? entry.pattern : "";
+                                        root.editing = index;
+                                    }
                                 }
                             }
                         }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        TextLink {
-                            danger: !asking;
-                            text: asking ? @tr("Cancel") : @tr("Delete");
-                            clicked => {
-                                root.confirming = asking ? -1 : index;
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                kind: row.asking ? ButtonKind.secondary : ButtonKind.quiet;
+                                has-icon: !row.asking;
+                                icon: Icons.delete;
+                                text: row.asking ? @tr("Cancel") : "";
+                                tip: row.asking ? "" : @tr("Delete {0}", entry.name);
+                                clicked => {
+                                    root.confirming = row.asking ? -1 : index;
+                                }
                             }
                         }
                     }
@@ -220,7 +246,7 @@ export component EntryList inherits Rectangle {
             if root.editing == index: HorizontalLayout {
                 height: 44px;
                 padding-left: root.inset - root.field-inset;
-                padding-right: 8px;
+                padding-right: root.inset - root.field-inset;
                 spacing: root.field-gap;
                 VerticalLayout {
                     alignment: center;
@@ -325,7 +351,7 @@ export component EntryList inherits Rectangle {
                 HorizontalLayout {
                     height: 46px;
                     padding-left: root.inset - root.field-inset;
-                    padding-right: 8px;
+                    padding-right: root.inset - root.field-inset;
                     spacing: root.field-gap;
                     VerticalLayout {
                         alignment: center;

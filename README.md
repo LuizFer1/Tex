@@ -61,6 +61,17 @@ Ready to use: `cpf`, `cnpj` (numeric, branch `0001`), `cnpja` (the alphanumeric 
 
 Your own generators are a name and a regular expression in the same fixed-size format as masks, but groups and separators are optional: `[A-Z]{3}\d[A-Z]\d{2}` makes Mercosul plates. Each class gives a random character among the printable ASCII ones it holds, as written (`[A-Z]` gives capitals), and literal text is copied as is. Variable sizes, alternatives, a pattern with no random part, or more than 256 characters per value are refused as you type. All generators, the ready ones included, can be renamed or deleted in Settings › Generators, and "Restore defaults" brings the ready ones back.
 
+## Commands
+
+Commands are typed on the All tab like any search, and run with **Enter**. Type **`>`** to see all of them, or `>` and part of a name to filter the list.
+
+- **Window.** `left half`, `maximize`, `center`, `next display` and others arrange the window that was in front when Tex opened.
+- **System.** `lock`, `sleep`, `turn off screen`, `shut down`, `empty recycle bin` and others. Signing out, restarting, shutting down, and emptying the recycle bin ask for a second **Enter**.
+- **Screen capture.** `capture region` (or `print`) opens the Windows screen snipping tool. `capture full screen` copies the monitor of the window you were using, and `capture all monitors` puts every monitor in one picture. Both are saved to the clipboard history, whatever their size and whichever apps you ignore. If the history is paused or does not keep images, the picture is only copied and Tex says so. What you take with the Windows tool is saved like a copy from any other program, under your capture settings; if it does not go into the history, Tex says so. When the history is paused or does not keep images, Tex also warns you the first time, before opening the tool.
+- **Text.** The `clean`, `maskup`, and `generate` commands above, also found by what they do, as in `create password`. `>generate cpf` opens the command with `cpf` already typed.
+
+Portuguese and English names both work. Each command also answers to other ways of saying it, such as `travar tela`, `take a screenshot`, or `reboot`, and to a word of five letters or more with one typing mistake. You can write it as you would say it: `quero tirar um print agora`, `turn off my monitor`. A complete name selects the command first. So does the start of a name, from five letters, when it is the only command found, no app or favorite matches, and the command only moves a window or asks before it runs. Part of a name lists up to three commands, under **Commands**, between your apps and your files, and a typing mistake lists them at the end; otherwise **Enter** opens your app, folder, or file. Settings › Commands lists every command with its other names and turns the window, system, and screen capture groups on or off.
+
 ## Clipboard
 
 Tex keeps what you copy so you can find it later. Text and images are captured as you copy them.
@@ -79,7 +90,7 @@ Every copy is its own entry, even when the content matches an older one. Rename,
 | Copy back, favorite, rename, delete | Yes. | Yes. |
 | Edit the stored content | Yes. | Rename only. |
 
-Each entry also has a size limit: 1, 5, 10, 25, or 50 MB. The default is 10 MB. Pause capture from the tray menu or from Settings, choose which kinds to keep, ignore apps, and clear everything except favorites.
+Each entry also has a size limit: 1, 5, 10, 25, or 50 MB. The default is 10 MB. Pause the history from the tray menu or from Settings, choose which kinds to keep, ignore apps, and clear everything except favorites.
 
 ### How long entries stay
 
@@ -118,7 +129,7 @@ Larger text files can still be read. Other types open when a [reader extension](
 | **Ctrl+M** | In the history, take the selected text to the mask commands. |
 | **Ctrl+,** | Settings, from search or from the history. |
 
-Clicking the tray icon opens or closes the popup. The menu has Open Tex, Clipboard history, Settings, About Tex, Pause capture, and Quit.
+Clicking the tray icon opens or closes the popup. The menu has Open Tex, Clipboard history, Settings, About Tex, Pause history, and Quit.
 
 The two global shortcuts can be changed in Settings. They cannot be the same one.
 
@@ -126,24 +137,26 @@ The two global shortcuts can be changed in Settings. They cannot be the same one
 
 The history is a file on this computer, in `%LOCALAPPDATA%\Tex`. Names and content are encrypted with XChaCha20-Poly1305. Windows protects the key for your user account. If the key is missing or cannot open the database, Tex sets the old history aside and starts an empty one.
 
-Tex does not try to recognize passwords. You can pause capture, ignore apps, let Tex skip copies that other apps mark as private, and delete entries yourself.
+Tex does not try to recognize passwords. You can pause the history, ignore apps, let Tex skip copies that other apps mark as private, and delete entries yourself.
 
 Tex uses the network for two things:
 
 - **Updates.** Tex checks [this repository's releases](https://github.com/LuizFer1/Tex/releases) for a new version and downloads the signed installer. The check waits until the first-run questions are done, and it stays off while "Check for updates automatically" is off. "Check now" in Settings runs it on purpose. Nothing about you or your files is sent.
-- **Remote images in Markdown files.** Tex loads an `https://` image only when **Load images from the internet** is on in Settings › General, which is off by default, or when you press **Load images from the internet** in the reader's banner for that window. While it is off, the reader shows the image's alt text. Remote images are kept in memory only, never on disk.
+- **Remote images in Markdown files.** Tex loads an `https://` image only when **Load images from the internet** is on in Settings › Internet, which is off by default, or when you press **Load images from the internet** in the reader's banner for that window. While it is off, the reader shows the image's alt text. Remote images are kept in memory only, never on disk.
 
 ## First run and settings
 
 The first launch asks nine questions. Each one already has the usual choice selected: light or dark theme, whether the Windows key opens search, whether Tex starts with Windows, whether it checks for updates, what Enter does on a result, whether search includes hidden files, whether Tex may keep what you copy, whether picking a history entry also pastes it, and when old entries are removed. Nothing is captured until you finish or close the questions.
 
-Every answer can be changed later. Settings is in the tray menu, or **Ctrl+,** in the search box, on five tabs:
+Every answer can be changed later. Settings is in the tray menu, or **Ctrl+,** in the search box, in seven sections:
 
-- **General.** Language (follow Windows, Portuguese, or English), theme (light, dark, or follow Windows; light is the default), shortcuts, the Windows key, start with Windows, which monitor the popup uses, and updates. "Redo" walks through the first-run questions again.
+- **General.** Language (follow Windows, Portuguese, or English), theme (light, dark, or follow Windows; light is the default), shortcuts, the Windows key, start with Windows, and which monitor the popup uses. "Redo" walks through the first-run questions again.
 - **Search.** How long the last query stays, hidden and system files, excluded folders, which categories appear, what Enter does, the calculator, and the suggested apps.
 - **Clipboard.** The history shortcut, pause, which kinds to capture, the size limit per entry, copy or copy-and-paste, the cleanup policy, apps to ignore, and clearing the history.
+- **Commands.** Every command with its other names, a filter, and the switches of the window, system, and screen capture groups.
 - **Masks.** The masks the `clean` and `maskup` commands use: add, edit, delete, and restore the defaults.
 - **Generators.** Punctuation for CPF and CNPJ, password length and symbols, and the generators the `generate` command uses: add, rename or edit, delete, and restore the defaults.
+- **Internet.** The two things that use the network: updates and remote images in the reader.
 
 With updates on, Tex downloads a new version in the background. "Update to …" in the tray menu, or "Update and restart" in Settings, runs the installer. The installer is checked against a signature shipped with Tex before it runs.
 
@@ -185,10 +198,10 @@ cargo run --release -p tex-indexer --example fake_server -- C:\Users\you
 The installer is [Inno Setup 6](https://jrsoftware.org/isinfo.php). After a release build, from PowerShell, with the workspace version:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.1 installer\tex.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 installer\tex.iss
 ```
 
-The result is `target\installer\Tex-Setup-1.0.1.exe`.
+The result is `target\installer\Tex-Setup-1.1.0.exe`.
 
 Settings live in `%APPDATA%\Tex\settings.toml`. The search index and the service log live in `%ProgramData%\Tex`. The clipboard database lives in `%LOCALAPPDATA%\Tex`.
 
