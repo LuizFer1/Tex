@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "tex-calc"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "jiff",
  "tex-index",
@@ -152,14 +152,14 @@ dependencies = [
 
 [[package]]
 name = "tex-index"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "unicode-normalization",
 ]
 
 [[package]]
 name = "tex-mask"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "regex-syntax",
  "tex-index",
