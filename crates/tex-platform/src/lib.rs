@@ -39,6 +39,10 @@ mod screen;
 #[cfg(windows)]
 pub use screen::{capture_all_monitors, capture_monitor, set_transitions, wait_for_compositor};
 #[cfg(windows)]
+mod snip;
+#[cfg(windows)]
+pub use snip::{FrozenScreen, Offscreen, Shot, SnipColors, SnipEvent, SnipMode, SnipOverlay};
+#[cfg(windows)]
 mod store;
 #[cfg(windows)]
 pub use store::{STORE_PREFIX, StoreApp, store_apps};
