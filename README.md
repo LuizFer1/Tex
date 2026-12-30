@@ -67,10 +67,27 @@ Commands are typed on the All tab like any search, and run with **Enter**. Type 
 
 - **Window.** `left half`, `maximize`, `center`, `next display` and others arrange the window that was in front when Tex opened.
 - **System.** `lock`, `sleep`, `turn off screen`, `shut down`, `empty recycle bin` and others. Signing out, restarting, shutting down, and emptying the recycle bin ask for a second **Enter**.
-- **Screen capture.** `capture region` (or `print`) opens the Windows screen snipping tool. `capture full screen` copies the monitor of the window you were using, and `capture all monitors` puts every monitor in one picture. Both are saved to the clipboard history, whatever their size and whichever apps you ignore. If the history is paused or does not keep images, the picture is only copied and Tex says so. What you take with the Windows tool is saved like a copy from any other program, under your capture settings; if it does not go into the history, Tex says so. When the history is paused or does not keep images, Tex also warns you the first time, before opening the tool.
+- **Screen capture.** `capture region` (or `print`) opens Tex's capture tool, the same as **Win+Shift+S**. `capture full screen` copies the monitor of the window you were using, and `capture all monitors` puts every monitor in one picture. See [Screenshots](#screenshots).
 - **Text.** The `clean`, `maskup`, and `generate` commands above, also found by what they do, as in `create password`. `>generate cpf` opens the command with `cpf` already typed.
 
 Portuguese and English names both work. Each command also answers to other ways of saying it, such as `travar tela`, `take a screenshot`, or `reboot`, and to a word of five letters or more with one typing mistake. You can write it as you would say it: `quero tirar um print agora`, `turn off my monitor`. A complete name selects the command first. So does the start of a name, from five letters, when it is the only command found, no app or favorite matches, and the command only moves a window or asks before it runs. Part of a name lists up to three commands, under **Commands**, between your apps and your files, and a typing mistake lists them at the end; otherwise **Enter** opens your app, folder, or file. Settings › Commands lists every command with its other names and turns the window, system, and screen capture groups on or off.
+
+## Screenshots
+
+**Win+Shift+S** opens Tex's capture tool in place of the Windows one. Turn it off in Settings › General to get the Windows tool back. When a program that runs as administrator is in front, Windows does not let Tex see the keys and its own tool opens.
+
+The screen freezes and a bar shows the modes: rectangle (**1**), freeform (**2**), window (**3**), and full screen (**4**), plus a delay of 3 or 10 seconds. **Esc** closes it. The picture is copied at once and saved to the history, whatever its size and whichever apps you ignore. If the history is paused or does not keep images, the picture is only copied and Tex says so.
+
+A thumbnail stays in the corner for a few seconds. Click it to open the editor:
+
+| Key | Action |
+| --- | --- |
+| **P**, **H**, **E**, **C** | Pen, highlighter, eraser, crop |
+| **Ctrl+Z**, **Ctrl+Y** | Undo, redo |
+| **Ctrl+C** | Copy the edited picture |
+| **Ctrl+S** | Save as PNG |
+| **Ctrl+wheel**, **Ctrl+0**, **Ctrl+1** | Zoom, fit, actual size |
+| **Esc** | Close; asks first when there are changes you did not copy or save |
 
 ## Clipboard
 
@@ -150,7 +167,7 @@ The first launch asks nine questions. Each one already has the usual choice sele
 
 Every answer can be changed later. Settings is in the tray menu, or **Ctrl+,** in the search box, in seven sections:
 
-- **General.** Language (follow Windows, Portuguese, or English), theme (light, dark, or follow Windows; light is the default), shortcuts, the Windows key, start with Windows, and which monitor the popup uses. "Redo" walks through the first-run questions again.
+- **General.** Language (follow Windows, Portuguese, or English), theme (light, dark, or follow Windows; light is the default), shortcuts, the Windows key, Win+Shift+S for screenshots, start with Windows, and which monitor the popup uses. "Redo" walks through the first-run questions again.
 - **Search.** How long the last query stays, hidden and system files, excluded folders, which categories appear, what Enter does, the calculator, and the suggested apps.
 - **Clipboard.** The history shortcut, pause, which kinds to capture, the size limit per entry, copy or copy-and-paste, the cleanup policy, apps to ignore, and clearing the history.
 - **Commands.** Every command with its other names, a filter, and the switches of the window, system, and screen capture groups.
@@ -198,14 +215,14 @@ cargo run --release -p tex-indexer --example fake_server -- C:\Users\you
 The installer is [Inno Setup 6](https://jrsoftware.org/isinfo.php). After a release build, from PowerShell, with the workspace version:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 installer\tex.iss
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=1.2.0 installer\tex.iss
 ```
 
-The result is `target\installer\Tex-Setup-1.1.0.exe`.
+The result is `target\installer\Tex-Setup-1.2.0.exe`.
 
 Settings live in `%APPDATA%\Tex\settings.toml`. The search index and the service log live in `%ProgramData%\Tex`. The clipboard database lives in `%LOCALAPPDATA%\Tex`.
 
-Tex is a Cargo workspace. `tex-app` is the program and the Slint interface. `tex-indexer` is the search service. `tex-index`, `tex-clipboard`, `tex-reader`, `tex-calc`, and `tex-mask` are the pure cores behind search, history, the reader, the calculator, and the masks and generators. `tex-platform` is the Windows code. `tex-ipc` is the pipe between the app and the service.
+Tex is a Cargo workspace. `tex-app` is the program and the Slint interface. `tex-indexer` is the search service. `tex-index`, `tex-clipboard`, `tex-reader`, `tex-calc`, `tex-mask`, and `tex-snip` are the pure cores behind search, history, the reader, the calculator, the masks and generators, and screenshots. `tex-platform` is the Windows code. `tex-ipc` is the pipe between the app and the service.
 
 The whole program is Rust. The interface is [Slint](https://slint.dev) with the software renderer. The clipboard history is SQLite, one row per copy, with names and content encrypted at rest. There is no account, no analytics, and no backend. Apart from the optional update check, every feature works offline.
 
