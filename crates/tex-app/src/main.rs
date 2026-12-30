@@ -7,6 +7,8 @@ mod capture_cmd;
 mod catalog;
 mod clipboard_client;
 mod cmd_match;
+mod editor;
+mod editor_client;
 mod favorites;
 mod frame;
 mod gen_cmd;
@@ -1546,6 +1548,12 @@ fn apply_design(
         shadow.green(),
         shadow.blue(),
     ));
+    tokens.set_dim(slint::Color::from_argb_u8(
+        122,
+        shadow.red(),
+        shadow.green(),
+        shadow.blue(),
+    ));
     let (light, dark_colors) = (&design.light, &design.dark);
     tokens.set_preview_light_box(rgb(light.paper));
     tokens.set_preview_light_ink(rgb(light.ink));
@@ -1731,6 +1739,15 @@ fn apply_theme(windows: &Windows) {
         apply_design(
             &reader.global::<Tokens>(),
             &reader.global::<Artwork>(),
+            design,
+            dark,
+            motion,
+        );
+    });
+    editor_client::each(|editor| {
+        apply_design(
+            &editor.global::<Tokens>(),
+            &editor.global::<Artwork>(),
             design,
             dark,
             motion,

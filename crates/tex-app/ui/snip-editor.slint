@@ -1,0 +1,658 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons, Footer, Button, ButtonKind, TitleButton, ResizeEdge, Notice } from "kit/kit.slint";
+
+/// A tool button of the toolbar. Its `tip` (name and key) shows in the footer while the pointer is
+/// on it.
+component ToolButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> tip;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.active ? Tokens.highlight-row : (touch.has-hover && root.enabled ? Tokens.paper-2 : transparent);
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        tint: Tokens.ink;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    width: 1px;
+    height: 22px;
+    background: Tokens.border;
+}
+
+/// A colour of the palette of the pen or the highlighter. The selected one has a ring; every one
+/// has an outline, so white and black show on both themes.
+component Swatch inherits Rectangle {
+    in property <color> hue;
+    in property <bool> selected;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    accessible-role: button;
+    accessible-label: @tr("Color");
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 11px;
+        border-width: root.selected ? 2px : 0px;
+        border-color: Tokens.ink;
+    }
+
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.hue;
+        border-width: Tokens.border-control;
+        border-color: Tokens.muted;
+    }
+
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// One of the three thicknesses, shown as a dot of growing size.
+component WidthButton inherits Rectangle {
+    in property <int> step;
+    in property <bool> active;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.active ? Tokens.highlight-row : (touch.has-hover ? Tokens.paper-2 : transparent);
+    accessible-role: button;
+    accessible-label: @tr("Thickness");
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.step == 0 ? 4px : root.step == 1 ? 7px : 11px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.ink;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Grip inherits Rectangle {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: Tokens.on-action;
+    border-width: Tokens.border-strong;
+    border-color: Tokens.action;
+}
+
+/// The picture editor: the toolbar over the picture, a footer with the keys, and a strip that asks
+/// what to do with changes nobody copied or saved. Rust draws the picture into `picture` at the
+/// canvas's physical size and places the crop frame; it never resamples.
+export component SnipEditor inherits Window {
+    title: (root.dirty ? "• " : "") + @tr("Screenshot");
+    icon: Tokens.app-icon;
+    no-frame: true;
+    min-width: 720px;
+    min-height: 480px;
+    background: @linear-gradient(180deg, Tokens.paper-top 0%, Tokens.paper-bottom 100%);
+    default-font-family: Tokens.ui-font;
+    forward-focus: keys;
+
+    in property <bool> window-maximized;
+    in property <bool> dirty;
+    in property <int> view-width;
+    in property <int> view-height;
+    in property <image> picture;
+    in property <length> picture-x;
+    in property <length> picture-y;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    // 0 pen, 1 highlighter, 2 eraser, 3 crop
+    in property <int> tool;
+    in property <[color]> swatches;
+    in property <int> swatch;
+    in property <int> width-step;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> cropping;
+    in property <bool> asking;
+    in property <string> status;
+    in property <bool> crop-shown;
+    in property <length> crop-x;
+    in property <length> crop-y;
+    in property <length> crop-width;
+    in property <length> crop-height;
+    // 0 none, 1 the clipboard refused the picture, 2 the save failed with notice-detail
+    in property <int> notice;
+    in property <string> notice-detail;
+
+    out property <length> area-width: canvas.width;
+    out property <length> area-height: canvas.height;
+    out property <string> file-prefix: @tr("Screenshot");
+    out property <string> save-title: @tr("Save picture");
+    out property <string> save-filter: @tr("PNG image");
+
+    callback drag();
+    callback resize(int);
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback tool-picked(int);
+    callback color-picked(int);
+    callback width-picked(int);
+    callback undo-clicked();
+    callback redo-clicked();
+    callback copy-clicked();
+    callback save-clicked();
+    callback apply-crop();
+    callback cancel-crop();
+    // 0 copy, 1 discard, 2 cancel
+    callback question(int);
+    callback area-changed();
+    callback canvas-pressed(length, length);
+    callback canvas-moved(length, length);
+    callback canvas-released();
+    callback canvas-cancelled();
+    callback wheel(length, length, bool, bool, length, length);
+    callback shortcut(string, bool, bool, bool) -> bool;
+
+    property <string> hover-tip: pen.hovered ? pen.tip : highlighter.hovered ? highlighter.tip : eraser.hovered ? eraser.tip : crop.hovered ? crop.tip : undo.hovered ? undo.tip : redo.hovered ? redo.tip : "";
+
+    public function toast(kind: int) {
+        footer.show-toast(kind == 0 ? @tr("Copied") : kind == 1 ? @tr("Saved") : @tr("Image copied, not saved to the history"));
+    }
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if root.shortcut(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            border-width: root.window-maximized ? 0px : Tokens.border-control;
+            border-color: Tokens.border;
+
+            VerticalLayout {
+                padding: root.window-maximized ? 0px : Tokens.border-control;
+
+                title-bar := Rectangle {
+                    height: 44px;
+                    background: Tokens.paper-2;
+                    TouchArea {
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                root.drag();
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 4px;
+                                clip: true;
+                                Image {
+                                    width: 16px;
+                                    height: 16px;
+                                    source: Tokens.app-icon;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Tokens.action;
+                                    visible: root.dirty;
+                                }
+                            }
+                            Text {
+                                text: @tr("Screenshot");
+                                font-size: Tokens.size-label;
+                                font-weight: 600;
+                                color: Tokens.ink;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        TitleButton {
+                            icon: Icons.minimize;
+                            tip: @tr("Minimize");
+                            clicked => {
+                                root.minimize();
+                            }
+                        }
+                        TitleButton {
+                            icon: root.window-maximized ? Icons.restore : Icons.maximize;
+                            tip: root.window-maximized ? @tr("Restore") : @tr("Maximize");
+                            clicked => {
+                                root.toggle-maximize();
+                            }
+                        }
+                        TitleButton {
+                            icon: Icons.close;
+                            close: true;
+                            tip: @tr("Close");
+                            clicked => {
+                                root.close-window();
+                            }
+                        }
+                    }
+                }
+
+                toolbar := Rectangle {
+                    height: 46px;
+                    background: Tokens.paper;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            vertical-stretch: 0;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 3px;
+
+                            pen := ToolButton {
+                                icon: Icons.pencil;
+                                tip: @tr("Pen · P");
+                                active: root.tool == 0;
+                                clicked => {
+                                    keys.focus();
+                                    root.tool-picked(0);
+                                }
+                            }
+                            highlighter := ToolButton {
+                                icon: Icons.highlighter;
+                                tip: @tr("Highlighter · H");
+                                active: root.tool == 1;
+                                clicked => {
+                                    keys.focus();
+                                    root.tool-picked(1);
+                                }
+                            }
+                            eraser := ToolButton {
+                                icon: Icons.eraser;
+                                tip: @tr("Eraser · E");
+                                active: root.tool == 2;
+                                clicked => {
+                                    keys.focus();
+                                    root.tool-picked(2);
+                                }
+                            }
+                            crop := ToolButton {
+                                icon: Icons.crop;
+                                tip: @tr("Crop · C");
+                                active: root.tool == 3;
+                                clicked => {
+                                    keys.focus();
+                                    root.tool-picked(3);
+                                }
+                            }
+                            Rectangle {
+                                width: 9px;
+                                Divider {
+                                    x: 4px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                            for hue[index] in root.swatches: VerticalLayout {
+                                alignment: center;
+                                Swatch {
+                                    hue: hue;
+                                    selected: index == root.swatch;
+                                    clicked => {
+                                        keys.focus();
+                                        root.color-picked(index);
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                width: 9px;
+                                Divider {
+                                    x: 4px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                            for step in [0, 1, 2]: WidthButton {
+                                step: step;
+                                active: root.width-step == step;
+                                clicked => {
+                                    keys.focus();
+                                    root.width-picked(step);
+                                }
+                            }
+                            Rectangle {
+                                width: 9px;
+                                Divider {
+                                    x: 4px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                            undo := ToolButton {
+                                icon: Icons.undo;
+                                tip: @tr("Undo · Ctrl Z");
+                                enabled: root.can-undo;
+                                clicked => {
+                                    keys.focus();
+                                    root.undo-clicked();
+                                }
+                            }
+                            redo := ToolButton {
+                                icon: Icons.redo;
+                                tip: @tr("Redo · Ctrl Y");
+                                enabled: root.can-redo;
+                                clicked => {
+                                    keys.focus();
+                                    root.redo-clicked();
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                            if !root.cropping: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.secondary;
+                                    text: @tr("Save");
+                                    clicked => {
+                                        keys.focus();
+                                        root.save-clicked();
+                                    }
+                                }
+                            }
+                            if !root.cropping: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.primary;
+                                    text: @tr("Copy");
+                                    clicked => {
+                                        keys.focus();
+                                        root.copy-clicked();
+                                    }
+                                }
+                            }
+                            if root.cropping: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.secondary;
+                                    text: @tr("Cancel");
+                                    clicked => {
+                                        keys.focus();
+                                        root.cancel-crop();
+                                    }
+                                }
+                            }
+                            if root.cropping: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.primary;
+                                    text: @tr("Apply");
+                                    clicked => {
+                                        keys.focus();
+                                        root.apply-crop();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.asking: Rectangle {
+                    background: Tokens.banner;
+                    HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 16px;
+                        spacing: 8px;
+                        Text {
+                            text: @tr("This picture has changes that were not copied or saved.");
+                            color: Tokens.banner-ink;
+                            font-size: Tokens.size-label;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                kind: ButtonKind.primary;
+                                on-banner: true;
+                                text: @tr("Copy");
+                                clicked => {
+                                    keys.focus();
+                                    root.question(0);
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                on-banner: true;
+                                text: @tr("Discard");
+                                clicked => {
+                                    keys.focus();
+                                    root.question(1);
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                on-banner: true;
+                                text: @tr("Cancel");
+                                clicked => {
+                                    keys.focus();
+                                    root.question(2);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.notice != 0: Notice {
+                    text: root.notice == 1 ? @tr("Could not write to the clipboard") : @tr("Could not save: {0}", root.notice-detail);
+                    danger: true;
+                }
+
+                canvas := Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    background: Tokens.paper-2;
+                    changed width => {
+                        root.area-changed();
+                    }
+                    changed height => {
+                        root.area-changed();
+                    }
+
+                    Image {
+                        x: 0px;
+                        y: 0px;
+                        width: root.view-width * 1phx;
+                        height: root.view-height * 1phx;
+                        source: root.picture;
+                        image-fit: fill;
+                    }
+
+                    Rectangle {
+                        x: root.picture-x;
+                        y: root.picture-y;
+                        width: root.picture-width;
+                        height: root.picture-height;
+                        border-width: Tokens.border-control;
+                        border-color: Tokens.border;
+                    }
+
+                    crop-layer := Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        visible: root.crop-shown;
+
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: max(0px, root.crop-y);
+                            background: Tokens.dim;
+                        }
+                        Rectangle {
+                            x: 0px;
+                            y: root.crop-y + root.crop-height;
+                            width: parent.width;
+                            height: max(0px, parent.height - root.crop-y - root.crop-height);
+                            background: Tokens.dim;
+                        }
+                        Rectangle {
+                            x: 0px;
+                            y: root.crop-y;
+                            width: max(0px, root.crop-x);
+                            height: root.crop-height;
+                            background: Tokens.dim;
+                        }
+                        Rectangle {
+                            x: root.crop-x + root.crop-width;
+                            y: root.crop-y;
+                            width: max(0px, parent.width - root.crop-x - root.crop-width);
+                            height: root.crop-height;
+                            background: Tokens.dim;
+                        }
+                        Rectangle {
+                            x: root.crop-x;
+                            y: root.crop-y;
+                            width: root.crop-width;
+                            height: root.crop-height;
+                            border-width: Tokens.border-strong;
+                            border-color: Tokens.action;
+                        }
+                        Grip {
+                            x: root.crop-x - 5px;
+                            y: root.crop-y - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x + root.crop-width / 2 - 5px;
+                            y: root.crop-y - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x + root.crop-width - 5px;
+                            y: root.crop-y - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x + root.crop-width - 5px;
+                            y: root.crop-y + root.crop-height / 2 - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x + root.crop-width - 5px;
+                            y: root.crop-y + root.crop-height - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x + root.crop-width / 2 - 5px;
+                            y: root.crop-y + root.crop-height - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x - 5px;
+                            y: root.crop-y + root.crop-height - 5px;
+                        }
+                        Grip {
+                            x: root.crop-x - 5px;
+                            y: root.crop-y + root.crop-height / 2 - 5px;
+                        }
+                    }
+
+                    touch := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: root.tool == 3 ? MouseCursor.default : MouseCursor.crosshair;
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                keys.focus();
+                                root.canvas-pressed(self.mouse-x, self.mouse-y);
+                            } else if event.kind == PointerEventKind.up {
+                                root.canvas-released();
+                            } else if event.kind == PointerEventKind.cancel {
+                                root.canvas-cancelled();
+                            }
+                        }
+                        moved => {
+                            root.canvas-moved(self.mouse-x, self.mouse-y);
+                        }
+                        scroll-event(event) => {
+                            root.wheel(event.delta-x, event.delta-y, event.modifiers.control, event.modifiers.shift, self.mouse-x, self.mouse-y);
+                            return accept;
+                        }
+                    }
+                }
+
+                footer := Footer {
+                    hints: root.hover-tip != "" ? root.hover-tip : root.cropping ? @tr("enter apply · esc cancel · drag the frame or its handles") : @tr("ctrl z undo · ctrl c copy · ctrl s save · esc close");
+                    status: root.status;
+                }
+            }
+        }
+    }
+
+    if !root.window-maximized: Rectangle {
+        ResizeEdge { x: 0px; y: 0px; width: parent.width; height: 6px; direction: 0; mouse-cursor: ns-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: 0px; y: parent.height - 6px; width: parent.width; height: 6px; direction: 1; mouse-cursor: ns-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: parent.width - 6px; y: 0px; width: 6px; height: parent.height; direction: 2; mouse-cursor: ew-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: 0px; y: 0px; width: 6px; height: parent.height; direction: 3; mouse-cursor: ew-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: parent.width - 10px; y: 0px; width: 10px; height: 10px; direction: 4; mouse-cursor: nesw-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: 0px; y: 0px; width: 10px; height: 10px; direction: 5; mouse-cursor: nwse-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: parent.width - 10px; y: parent.height - 10px; width: 10px; height: 10px; direction: 6; mouse-cursor: nwse-resize; resize(d) => { root.resize(d); } }
+        ResizeEdge { x: 0px; y: parent.height - 10px; width: 10px; height: 10px; direction: 7; mouse-cursor: nesw-resize; resize(d) => { root.resize(d); } }
+    }
+}

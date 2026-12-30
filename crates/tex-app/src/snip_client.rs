@@ -17,6 +17,7 @@ use tex_platform::{
 use tex_snip::Picture;
 
 use crate::clipboard_client::Command as ClipboardCommand;
+use crate::editor_client;
 use crate::placement::{bar_origin, hud_origin, physical, preview_origin};
 use crate::{
     Artwork, SnipBar, SnipCountdown, SnipPreview, Tokens, hud, passive, rgba_image, with_history,
@@ -92,6 +93,14 @@ struct Preview {
     number: u64,
 }
 
+/// What a copy sent to the history is for. The history answers in the order the copies were
+/// sent, so the queue says which window to tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Preview(u64),
+    Editor(u64),
+}
+
 struct Session {
     phase: Phase,
     mode: SnipMode,
@@ -104,8 +113,8 @@ struct Session {
     preview: Option<Preview>,
     back: isize,
     area: Option<WorkArea>,
-    /// The numbers of the pictures sent to the history, whose answers come back in order.
-    pending: VecDeque<u64>,
+    /// The copies sent to the history, whose answers come back in order.
+    pending: VecDeque<Pending>,
 }
 
 impl Default for Session {
@@ -180,10 +189,22 @@ fn hide_transients() -> bool {
     let (preview, countdown) =
         with_session(|session| (session.preview.take(), session.countdown.take()));
     let visible = preview.is_some() || countdown.is_some() || hud::visible();
-    drop(preview);
-    drop(countdown);
+    close_preview_window(preview);
+    close_window(countdown.as_ref());
     hud::hide();
     visible
+}
+
+/// Closes a window for good. Slint keeps a window that is still shown alive, on the screen, even
+/// after its last handle is dropped.
+fn close_window<C: ComponentHandle>(window: Option<&C>) {
+    if let Some(window) = window {
+        let _ = window.hide();
+    }
+}
+
+fn close_preview_window(preview: Option<Preview>) {
+    close_window(preview.as_ref().map(|preview| &*preview.window));
 }
 
 fn open_now() {
@@ -323,7 +344,7 @@ fn teardown_overlay(give_back: bool) -> Option<WorkArea> {
             session.area.take(),
         )
     });
-    drop(bar);
+    close_window(bar.as_deref());
     drop(overlay);
     if give_back {
         restore_foreground(back);
@@ -350,10 +371,10 @@ fn finish(shot: Shot) {
     });
 }
 
-/// A screen picture goes to the clipboard as a DIB, a freeform one as a DIB over white and as a
-/// PNG that keeps the transparency.
-fn copy(image: &Rgba, freeform: bool) -> io::Result<()> {
-    if freeform {
+/// A screen picture goes to the clipboard as a DIB. A picture with transparency (a freeform
+/// capture, or an edited one) goes as a DIB over white and as a PNG that keeps it.
+pub fn copy(image: &Rgba, transparent: bool) -> io::Result<()> {
+    if transparent {
         let white = to_rgba(to_picture(image.clone()).over_white());
         write_image(&rgba_to_dib(&white), &encode_png(image))
     } else {
@@ -374,7 +395,7 @@ pub fn to_picture(image: Rgba) -> Picture {
     }
 }
 
-fn to_rgba(picture: Picture) -> Rgba {
+pub fn to_rgba(picture: Picture) -> Rgba {
     Rgba {
         width: picture.width,
         height: picture.height,
@@ -392,15 +413,14 @@ pub fn show_preview(picture: Picture, thumbnail: Rgba, area: WorkArea) {
     };
     let number = with_session(|session| {
         session.number += 1;
-        session.pending.push_back(session.number);
         session.number
     });
-    with_history(|history| history.client.send(ClipboardCommand::Screenshot(copy)));
-    let previous = with_session(|session| session.preview.take());
-    drop(previous);
+    send_to_history(copy, Pending::Preview(number));
+    close_preview();
     let Ok(window) = passive::create(SnipPreview::new) else {
         return;
     };
+    passive::apply_theme(&window.global::<Tokens>(), &window.global::<Artwork>());
     let window = Rc::new(window);
     window.set_picture(rgba_image(&thumbnail));
     window.on_clicked(|| {
@@ -436,19 +456,37 @@ pub fn show_preview(picture: Picture, thumbnail: Rgba, area: WorkArea) {
     });
 }
 
+/// Sends a picture to the clipboard worker, which keeps it in the history when the rules allow.
+fn send_to_history(image: Rgba, pending: Pending) {
+    with_session(|session| session.pending.push_back(pending));
+    with_history(|history| history.client.send(ClipboardCommand::Screenshot(image)));
+}
+
+/// A copy the editor made to the clipboard goes to the history too; its answer comes back as
+/// [`saved`] for `copy`.
+pub fn send_copy(image: Rgba, copy: u64) {
+    send_to_history(image, Pending::Editor(copy));
+}
+
 /// The history's answer for the picture of the screen: a picture it did not keep says so in the
-/// preview that shows it.
+/// preview that shows it, and in the editor when that made the copy.
 pub fn saved(saved: bool) {
-    let window = with_session(|session| {
-        let number = session.pending.pop_front()?;
-        session
-            .preview
-            .as_ref()
-            .filter(|preview| preview.number == number)
-            .map(|preview| Rc::clone(&preview.window))
-    });
-    if let (false, Some(window)) = (saved, window) {
-        window.set_not_saved(true);
+    let answer = with_session(|session| session.pending.pop_front());
+    match answer {
+        Some(Pending::Preview(number)) => {
+            let window = with_session(|session| {
+                session
+                    .preview
+                    .as_ref()
+                    .filter(|preview| preview.number == number)
+                    .map(|preview| Rc::clone(&preview.window))
+            });
+            if let (false, Some(window)) = (saved, window) {
+                window.set_not_saved(true);
+            }
+        }
+        Some(Pending::Editor(copy)) if !saved => editor_client::not_saved(copy),
+        _ => {}
     }
 }
 
@@ -458,20 +496,18 @@ fn preview_clicked() {
         window, picture, ..
     }) = preview
     {
-        drop(window);
+        close_window(Some(&*window));
         open_editor(picture);
     }
 }
 
 fn close_preview() {
     let preview = with_session(|session| session.preview.take());
-    drop(preview);
+    close_preview_window(preview);
 }
 
-/// Opens the picture in the editor. Task 6 adds the editor; until then the picture is let go.
 fn open_editor(picture: Picture) {
-    // Task 6
-    drop(picture);
+    editor_client::open(picture);
 }
 
 /// Delay button: the frozen screen closes and a countdown runs, then the screen freezes again in
@@ -487,6 +523,7 @@ fn countdown(seconds: i32) {
     let Ok(window) = passive::create(SnipCountdown::new) else {
         return cancel_countdown();
     };
+    passive::apply_theme(&window.global::<Tokens>(), &window.global::<Artwork>());
     window.set_seconds(seconds);
     window.on_finished(|| {
         let _ = slint::invoke_from_event_loop(countdown_done);
@@ -507,7 +544,7 @@ fn countdown_done() {
         return;
     }
     let countdown = with_session(|session| session.countdown.take());
-    drop(countdown);
+    close_window(countdown.as_ref());
     advance(Input::CountdownDone);
     open_after_hiding();
 }
@@ -516,7 +553,7 @@ fn countdown_done() {
 fn cancel_countdown() {
     advance(Input::Ended);
     let countdown = with_session(|session| session.countdown.take());
-    drop(countdown);
+    close_window(countdown.as_ref());
 }
 
 fn mode_index(mode: SnipMode) -> i32 {

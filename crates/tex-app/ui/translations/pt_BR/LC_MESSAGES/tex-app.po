@@ -1460,3 +1460,48 @@ msgstr "Tirar print com Win+Shift+S"
 
 msgid "Could not watch Win+Shift+S: {}"
 msgstr "Não foi possível monitorar o Win+Shift+S: {}"
+
+msgid "Screenshot"
+msgstr "Captura"
+
+msgid "Save picture"
+msgstr "Salvar captura"
+
+msgid "PNG image"
+msgstr "Imagem PNG"
+
+msgid "Color"
+msgstr "Cor"
+
+msgid "Thickness"
+msgstr "Espessura"
+
+msgid "Pen · P"
+msgstr "Caneta · P"
+
+msgid "Highlighter · H"
+msgstr "Marca-texto · H"
+
+msgid "Eraser · E"
+msgstr "Borracha · E"
+
+msgid "Crop · C"
+msgstr "Recortar · C"
+
+msgid "Undo · Ctrl Z"
+msgstr "Desfazer · Ctrl Z"
+
+msgid "Redo · Ctrl Y"
+msgstr "Refazer · Ctrl Y"
+
+msgid "This picture has changes that were not copied or saved."
+msgstr "Esta imagem tem alterações que não foram copiadas nem salvas."
+
+msgid "Saved"
+msgstr "Salvo"
+
+msgid "enter apply · esc cancel · drag the frame or its handles"
+msgstr "enter aplicar · esc cancelar · arraste a moldura ou as alças"
+
+msgid "ctrl z undo · ctrl c copy · ctrl s save · esc close"
+msgstr "ctrl z desfazer · ctrl c copiar · ctrl s salvar · esc fechar"

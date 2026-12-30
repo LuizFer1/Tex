@@ -13,8 +13,11 @@ use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tex_clipboard::{Rgba, encode_png};
 use tex_platform::{BinInfo, LocalTime};
+use tex_snip::{Picture, Rect};
 
 use crate::catalog::Available;
+use crate::editor::Tool;
+use crate::editor_client;
 use crate::favorites::Favorite;
 use crate::history::{day_starts_through, size_parts, when_parts};
 use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
@@ -27,8 +30,8 @@ use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
     Artwork, CatalogOpen, DriveRow, HistoryRow, HistoryWindow, HudWindow, KitPreview, MaskCard,
-    MaskRow, Popup, ResultRow, SettingsWindow, SnipBar, SnipCountdown, SnipPreview, Tokens,
-    actions, app, gen_cmd, hud, mask_cmd, rgba_image,
+    MaskRow, Popup, ResultRow, SettingsWindow, SnipBar, SnipCountdown, SnipEditor, SnipPreview,
+    Tokens, actions, app, gen_cmd, hud, mask_cmd, rgba_image,
 };
 
 const HISTORY_HEIGHT: f32 = 560.0;
@@ -239,6 +242,11 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
         ("captura-contagem", countdown_screen),
         ("captura-miniatura", preview_screen),
         ("captura-miniatura-nao-salva", preview_not_saved_screen),
+        ("editor", editor_screen),
+        ("editor-recorte", editor_crop_screen),
+        ("editor-fechar", editor_asking_screen),
+        ("editor-min", editor_min_screen),
+        ("editor-recorte-min", editor_crop_min_screen),
     ];
     for (language, suffix) in [(Language::PtBr, ""), (Language::En, "-en")] {
         app::apply_language(language);
@@ -1154,6 +1162,122 @@ fn fabricated_picture() -> Rgba {
         height,
         pixels,
     }
+}
+
+/// A made-up screen for the editor: a desktop with a window of text, and a transparent corner
+/// the way a freeform capture leaves it.
+fn editor_picture() -> Picture {
+    let (width, height) = (1120u32, 700u32);
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let window = (120..1000).contains(&x) && (70..630).contains(&y);
+            let title = window && y < 112;
+            let line = window && y >= 150 && (y - 150) % 34 < 12 && (150..900).contains(&x);
+            let transparent = x < 90 && y > 520;
+            let rgb = if title {
+                [0x2e, 0x9e, 0x3f]
+            } else if line {
+                [0x7a, 0x6a, 0x48]
+            } else if window {
+                [0xff, 0xfa, 0xec]
+            } else {
+                let shade = (x * 255 / width) as u8;
+                [
+                    0x5d_u8.saturating_add(shade / 4),
+                    0x8f,
+                    0xc9_u8.saturating_sub(shade / 3),
+                ]
+            };
+            let alpha = if transparent { 0 } else { 255 };
+            pixels.extend([rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    Picture {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// The editor with a picture, some ink drawn with the real sketch, and `setup` applied, shown at
+/// `size` logical pixels.
+fn editor_with(
+    design: &Design,
+    dark: bool,
+    size: (f32, f32),
+    setup: impl FnOnce(&mut editor_client::Editor),
+) -> Result<Frame, Box<dyn Error>> {
+    let window = SnipEditor::new()?;
+    crate::apply_design(
+        &window.global::<Tokens>(),
+        &window.global::<Artwork>(),
+        design,
+        dark,
+        NO_MOTION,
+    );
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(size.0, size.1));
+    window.show()?;
+    slint::platform::update_timers_and_animations();
+    let mut editor = editor_client::Editor::new(window.clone_strong(), editor_picture(), 1.0);
+    editor.ink_stroke(
+        Tool::Highlighter,
+        &[(170.0, 162.0), (420.0, 168.0), (880.0, 160.0)],
+    );
+    editor.ink_stroke(
+        Tool::Pen,
+        &[
+            (220.0, 260.0),
+            (300.0, 330.0),
+            (380.0, 250.0),
+            (470.0, 340.0),
+            (560.0, 262.0),
+        ],
+    );
+    editor.ink_stroke(Tool::Pen, &[(640.0, 420.0), (760.0, 520.0)]);
+    setup(&mut editor);
+    editor_client::apply(&window, &editor.controls(), None);
+    render(&window, || size, None)?;
+    editor.resize((window.get_area_width(), window.get_area_height()), 1.0);
+    let image = editor.paint();
+    editor_client::apply(&window, &editor.controls(), image);
+    render(&window, || size, None)
+}
+
+fn editor_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |_| {})
+}
+
+fn editor_crop_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |editor| {
+        editor.show_crop(Rect {
+            x: 180,
+            y: 120,
+            w: 760,
+            h: 440,
+        });
+    })
+}
+
+fn editor_asking_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |editor| editor.ask_close())
+}
+
+fn editor_min_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (720.0, 480.0), |_| {})
+}
+
+fn editor_crop_min_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (720.0, 480.0), |editor| {
+        editor.show_crop(Rect {
+            x: 120,
+            y: 90,
+            w: 560,
+            h: 300,
+        });
+    })
 }
 
 fn settings_screen(design: &Design, dark: bool, tab: i32) -> Result<Frame, Box<dyn Error>> {

@@ -24,21 +24,25 @@ use windows_sys::Win32::Graphics::Gdi::{
     TRANSPARENT, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetCursorPos, GetSystemMetrics,
-    GetWindowLongPtrW, HCURSOR, HTCLIENT, IDC_ARROW, IDC_CROSS, LoadCursorW, RegisterClassW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
-    SW_SHOWNA, SWP_NOZORDER, SetCursor, SetWindowLongPtrW, ShowWindow, WA_INACTIVE, WINDOWPOS,
-    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, HCURSOR,
+    HTCLIENT, IDC_ARROW, IDC_CROSS, LoadCursorW, PostMessageW, RegisterClassW, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNA, SWP_NOZORDER,
+    SetCursor, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WA_INACTIVE, WINDOWPOS,
+    WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
-    WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const CLASS_NAME: &str = "TexSnipOverlay";
 const SAMPLE: i32 = 2;
 const REPEAT_BIT: isize = 1 << 30;
+/// Posted to the overlay when a passive window of Tex took the activation from it.
+const WM_TAKE_BACK: u32 = WM_APP + 1;
 
 /// Which part of the screen the next click takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1192,6 +1196,20 @@ fn region_areas(region: HRGN, origin: (i32, i32)) -> Vec<Rect> {
         .collect()
 }
 
+/// Whether `other` is a passive window of this process, such as the bar: a click on it takes the
+/// activation although it asks not to have it, and must not end the capture.
+fn is_companion(other: HWND) -> bool {
+    if other.is_null() {
+        return false;
+    }
+    let mut process = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(other, &mut process);
+        process == GetCurrentProcessId()
+            && GetWindowLongPtrW(other, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE != 0
+    }
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -1217,11 +1235,21 @@ unsafe extern "system" fn window_proc(
             }
         }
         WM_CAPTURECHANGED => dispatch(hwnd, &window, Input::Lost),
-        WM_ACTIVATE => dispatch(
-            hwnd,
-            &window,
-            Input::Activated((wparam & 0xffff) as u32 != WA_INACTIVE),
-        ),
+        WM_ACTIVATE => {
+            let active = (wparam & 0xffff) as u32 != WA_INACTIVE;
+            if !active && is_companion(lparam as HWND) {
+                unsafe { PostMessageW(hwnd, WM_TAKE_BACK, 0, 0) };
+            } else {
+                dispatch(hwnd, &window, Input::Activated(active));
+            }
+        }
+        WM_TAKE_BACK => {
+            unsafe { SetForegroundWindow(hwnd) };
+            if unsafe { GetForegroundWindow() } != hwnd {
+                dispatch(hwnd, &window, Input::Activated(false));
+            }
+            return 0;
+        }
         WM_CLOSE => {
             dispatch(hwnd, &window, Input::Close);
             return 0;
