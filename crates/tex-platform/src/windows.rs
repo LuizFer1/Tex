@@ -133,14 +133,18 @@ pub fn shape_round_window(window: isize, width: i32, height: i32, radius: i32) {
 }
 
 /// Makes a shown window passive: it is never activated, stays out of the taskbar and Alt+Tab,
-/// sits above every other window and lets clicks through. The window must have been created
-/// inactive, since winit activates it otherwise.
-pub fn hud_style(window: isize) {
+/// sits above every other window, and with `click_through` lets clicks pass. The window must have
+/// been created inactive, since winit activates it otherwise.
+pub fn passive_style(window: isize, click_through: bool) {
     unsafe {
         let hwnd = window as HWND;
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let passive =
-            style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT;
+        let mut passive = style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        if click_through {
+            passive |= WS_EX_TRANSPARENT;
+        } else {
+            passive &= !WS_EX_TRANSPARENT;
+        }
         SetWindowLongW(hwnd, GWL_EXSTYLE, passive as i32);
         SetWindowPos(
             hwnd,
@@ -152,6 +156,11 @@ pub fn hud_style(window: isize) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE,
         );
     }
+}
+
+/// [`passive_style`] with clicks passing through, for the copy notice.
+pub fn hud_style(window: isize) {
+    passive_style(window, true);
 }
 
 fn remove_caption(window: isize) {

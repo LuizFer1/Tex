@@ -12,21 +12,17 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SW_MAXIMIZE,
-    SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
-    WINDOWPLACEMENT,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, IsZoomed, SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TRANSPARENT,
 };
 
 use crate::windows::monitor_work_area;
 use crate::{Rect, WorkArea};
 
-const IGNORED_CLASSES: [&str; 4] = [
-    "Progman",
-    "WorkerW",
-    "Shell_TrayWnd",
-    "Shell_SecondaryTrayWnd",
-];
+const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
+const TASKBAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowInfo {
@@ -46,7 +42,10 @@ pub fn window_info(window: isize) -> Option<WindowInfo> {
     if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 || unsafe { IsWindowVisible(hwnd) } == 0 {
         return None;
     }
-    if is_cloaked(hwnd) || class_name(hwnd).is_some_and(|class| IGNORED_CLASSES.contains(&&*class))
+    if is_cloaked(hwnd)
+        || class_name(hwnd).is_some_and(|class| {
+            DESKTOP_CLASSES.contains(&&*class) || TASKBAR_CLASSES.contains(&&*class)
+        })
     {
         return None;
     }
@@ -70,6 +69,34 @@ pub fn window_info(window: isize) -> Option<WindowInfo> {
         minimized,
         area: monitor_work_area(monitor)?,
     })
+}
+
+/// Visible frames of the windows on screen, top to bottom, for the snip tool's window choice. The
+/// taskbar and Tex's own windows count; the desktop, cloaked, minimized, empty and click-through
+/// windows do not.
+pub fn visible_windows() -> Vec<Rect> {
+    unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
+        if let Some(frame) = snip_frame(window) {
+            unsafe { &mut *(list as *mut Vec<Rect>) }.push(frame);
+        }
+        TRUE
+    }
+    let mut list: Vec<Rect> = Vec::new();
+    unsafe { EnumWindows(Some(collect), &mut list as *mut Vec<Rect> as LPARAM) };
+    list
+}
+
+fn snip_frame(hwnd: HWND) -> Option<Rect> {
+    if unsafe { IsWindowVisible(hwnd) } == 0
+        || unsafe { IsIconic(hwnd) } != 0
+        || is_cloaked(hwnd)
+        || class_name(hwnd).is_some_and(|class| DESKTOP_CLASSES.contains(&&*class))
+        || unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT != 0
+    {
+        return None;
+    }
+    let frame = visible_frame(hwnd)?;
+    (frame.w > 0 && frame.h > 0).then_some(frame)
 }
 
 /// Work areas of every monitor.
@@ -273,5 +300,19 @@ fn from_rect(rect: RECT) -> Rect {
         y: rect.top,
         w: rect.right - rect.left,
         h: rect.bottom - rect.top,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_windows_lists_only_frames_with_size() {
+        assert!(
+            visible_windows()
+                .iter()
+                .all(|frame| frame.w > 0 && frame.h > 0)
+        );
     }
 }

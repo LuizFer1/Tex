@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use global_hotkey::GlobalHotKeyManager;
 use global_hotkey::hotkey::HotKey;
 use slint::language::ColorScheme;
-use tex_platform::{Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language};
+use tex_platform::{
+    KeyActions, Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language,
+};
 
 use crate::clipboard_client::ClientSettings;
 use crate::favorites::{self, Favorites, Shown};
@@ -263,7 +265,11 @@ impl AppState {
             self.winkey_error.clear();
             return Ok(());
         }
-        match WinKeyHook::start(on_press) {
+        let actions = KeyActions {
+            on_win: Some(Box::new(on_press)),
+            on_snip: None,
+        };
+        match WinKeyHook::start(actions) {
             Ok(hook) => {
                 self.winkey = Some(hook);
                 self.winkey_error.clear();
