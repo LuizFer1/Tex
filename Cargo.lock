@@ -4797,6 +4797,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tex-snip"
+version = "1.1.0"
+
+[[package]]
 name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

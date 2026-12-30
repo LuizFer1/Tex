@@ -16,6 +16,7 @@ tex-clipboard = { path = "crates/tex-clipboard" }
 tex-reader = { path = "crates/tex-reader" }
 tex-calc = { path = "crates/tex-calc" }
 tex-mask = { path = "crates/tex-mask" }
+tex-snip = { path = "crates/tex-snip" }
 global-hotkey = "0.8.0"
 slint = { version = "1.18.1", default-features = false, features = [
     "std",
