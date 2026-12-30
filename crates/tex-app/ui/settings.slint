@@ -48,6 +48,7 @@ export component SettingsWindow inherits Window {
     // 0 none, 1 could not register (previous kept), 2 conflict, 3 could not register at startup
     in property <int> hotkey-error;
     in-out property <bool> windows-key;
+    in-out property <bool> capture-shortcut;
     in property <string> winkey-error;
     in-out property <bool> start-with-windows;
     in-out property <bool> auto-update;
@@ -592,6 +593,18 @@ export component SettingsWindow inherits Window {
                                                 Toggle {
                                                     label: @tr("Open Tex with the Windows key");
                                                     checked <=> root.windows-key;
+                                                    toggled => {
+                                                        root.edited();
+                                                    }
+                                                }
+                                            }
+                                            SettingRow {
+                                                label: @tr("Take screenshots with Win+Shift+S");
+                                                description: @tr("Uses Tex instead of the Windows tool");
+                                                error: root.winkey-error != "" ? @tr("Could not watch Win+Shift+S: {}", root.winkey-error) : "";
+                                                Toggle {
+                                                    label: @tr("Take screenshots with Win+Shift+S");
+                                                    checked <=> root.capture-shortcut;
                                                     toggled => {
                                                         root.edited();
                                                     }

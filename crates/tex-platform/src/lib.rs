@@ -37,7 +37,9 @@ pub use folder::pick_folder;
 #[cfg(windows)]
 mod screen;
 #[cfg(windows)]
-pub use screen::{capture_all_monitors, capture_monitor, set_transitions, wait_for_compositor};
+pub use screen::{
+    capture_all_monitors, capture_monitor, monitor_frame, set_transitions, wait_for_compositor,
+};
 #[cfg(windows)]
 mod snip;
 #[cfg(windows)]

@@ -42,6 +42,7 @@ pub struct General {
     pub animations: Animations,
     pub hotkey: String,
     pub windows_key: bool,
+    pub capture_shortcut: bool,
     pub start_with_windows: bool,
     pub popup_monitor: PopupMonitor,
     pub auto_update: bool,
@@ -177,6 +178,7 @@ impl Default for General {
             animations: Animations::Auto,
             hotkey: DEFAULT_HOTKEY.into(),
             windows_key: true,
+            capture_shortcut: true,
             start_with_windows: true,
             popup_monitor: PopupMonitor::Cursor,
             auto_update: true,
@@ -329,6 +331,7 @@ impl Settings {
                 animations: field(general, "animations").unwrap_or(g.animations),
                 hotkey: field(general, "hotkey").unwrap_or(g.hotkey),
                 windows_key: field(general, "windows_key").unwrap_or(g.windows_key),
+                capture_shortcut: field(general, "capture_shortcut").unwrap_or(g.capture_shortcut),
                 start_with_windows: field(general, "start_with_windows")
                     .unwrap_or(g.start_with_windows),
                 popup_monitor: field(general, "popup_monitor").unwrap_or(g.popup_monitor),
@@ -461,6 +464,11 @@ impl Settings {
     /// The Windows key hook only runs once the onboarding is done.
     pub fn winkey_active(&self) -> bool {
         self.general.windows_key && self.general.onboarding_done
+    }
+
+    /// Win+Shift+S opens Tex's capture; it waits for the onboarding like the Windows key.
+    pub fn snip_active(&self) -> bool {
+        self.general.capture_shortcut && self.general.onboarding_done
     }
 
     /// Canonical hotkeys that differ, clean folder and app lists, values from the fixed lists
@@ -913,6 +921,32 @@ calculator = false
         assert!(settings.winkey_active());
         settings.general.windows_key = false;
         assert!(!settings.winkey_active());
+    }
+
+    #[test]
+    fn the_capture_shortcut_waits_for_the_onboarding() {
+        let mut settings = Settings::default();
+        assert!(settings.general.capture_shortcut);
+        assert!(!settings.snip_active());
+        settings.general.onboarding_done = true;
+        assert!(settings.snip_active());
+        settings.general.capture_shortcut = false;
+        assert!(!settings.snip_active());
+    }
+
+    #[test]
+    fn the_capture_shortcut_is_on_unless_turned_off() {
+        assert!(
+            Settings::from_toml("[general]\n")
+                .unwrap()
+                .general
+                .capture_shortcut
+        );
+        let off = Settings::from_toml("[general]\ncapture_shortcut = false\n").unwrap();
+        assert!(!off.general.capture_shortcut);
+        assert!(off.to_toml().contains("capture_shortcut = false"));
+        let bad = Settings::from_toml("[general]\ncapture_shortcut = 3\n").unwrap();
+        assert!(bad.general.capture_shortcut);
     }
 
     #[test]

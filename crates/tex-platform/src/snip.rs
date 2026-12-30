@@ -64,14 +64,16 @@ pub struct Shot {
     pub freeform: bool,
 }
 
-/// What the overlay reports. `Done` and `Cancelled` are the last event of an overlay.
+/// What the overlay reports. `Done` and `Cancelled` are the last event of an overlay. A
+/// `Cancelled` with `focus_lost` came from another window taking the focus, which the caller must
+/// not take back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SnipEvent {
     Dragging(bool),
     Mode(SnipMode),
     FullScreen,
     Done(Shot),
-    Cancelled,
+    Cancelled { focus_lost: bool },
 }
 
 /// The screen copied once, with its windows and monitors, dimmed for the overlay.
@@ -299,7 +301,9 @@ enum Effect {
         area: Rect,
         lasso: Option<Vec<(i32, i32)>>,
     },
-    Cancelled,
+    Cancelled {
+        focus_lost: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,7 +392,7 @@ impl Machine {
                 self.cursor = point;
                 self.release(layout, point, &mut out);
             }
-            Input::RightUp | Input::Key(Key::Escape) | Input::Close => self.cancel(&mut out),
+            Input::RightUp | Input::Key(Key::Escape) | Input::Close => self.cancel(false, &mut out),
             Input::Key(Key::Mode(mode)) => {
                 self.stop_drag(&mut out);
                 self.mode = mode;
@@ -403,12 +407,12 @@ impl Machine {
             Input::Activated(true) => self.active_once = true,
             Input::Activated(false) => {
                 if self.active_once {
-                    self.cancel(&mut out);
+                    self.cancel(true, &mut out);
                 }
             }
             Input::Finish(part) => match part.intersect(&layout.frame) {
                 Some(area) => self.finish(area, None, &mut out),
-                None => self.cancel(&mut out),
+                None => self.cancel(false, &mut out),
             },
         }
         out
@@ -477,10 +481,10 @@ impl Machine {
         out.push(Effect::Done { area, lasso });
     }
 
-    fn cancel(&mut self, out: &mut Vec<Effect>) {
+    fn cancel(&mut self, focus_lost: bool, out: &mut Vec<Effect>) {
         self.stop_drag(out);
         self.closed = true;
-        out.push(Effect::Cancelled);
+        out.push(Effect::Cancelled { focus_lost });
     }
 
     fn stop_drag(&mut self, out: &mut Vec<Effect>) {
@@ -581,9 +585,9 @@ impl State {
             Effect::Dragging(active) => SnipEvent::Dragging(active),
             Effect::Mode(mode) => SnipEvent::Mode(mode),
             Effect::FullScreen => SnipEvent::FullScreen,
-            Effect::Cancelled => SnipEvent::Cancelled,
+            Effect::Cancelled { focus_lost } => SnipEvent::Cancelled { focus_lost },
             Effect::Done { area, lasso } => shot(&self.screen, area, lasso.as_deref())
-                .map_or(SnipEvent::Cancelled, SnipEvent::Done),
+                .map_or(SnipEvent::Cancelled { focus_lost: false }, SnipEvent::Done),
         }
     }
 }
@@ -1105,7 +1109,7 @@ fn dispatch(hwnd: HWND, window: &Window, input: Input) {
     drop(overlay);
     let terminal = events
         .iter()
-        .any(|event| matches!(event, SnipEvent::Done(_) | SnipEvent::Cancelled));
+        .any(|event| matches!(event, SnipEvent::Done(_) | SnipEvent::Cancelled { .. }));
     unsafe {
         if capture == Some(true) {
             SetCapture(hwnd);
@@ -1556,7 +1560,7 @@ mod tests {
         let mut by_click = rectangle();
         assert_eq!(
             feed(&mut by_click, &layout, [Input::RightUp]),
-            vec![Effect::Cancelled]
+            vec![Effect::Cancelled { focus_lost: false }]
         );
         assert!(
             feed(
@@ -1569,7 +1573,7 @@ mod tests {
         let mut by_key = rectangle();
         assert_eq!(
             feed(&mut by_key, &layout, [Input::Key(Key::Escape)]),
-            vec![Effect::Cancelled]
+            vec![Effect::Cancelled { focus_lost: false }]
         );
         assert!(feed(&mut by_key, &layout, [Input::Key(Key::Escape)]).is_empty());
     }
@@ -1711,7 +1715,30 @@ mod tests {
         assert!(feed(&mut machine, &layout, [Input::Activated(true)]).is_empty());
         assert_eq!(
             feed(&mut machine, &layout, [Input::Activated(false)]),
-            vec![Effect::Cancelled]
+            vec![Effect::Cancelled { focus_lost: true }]
+        );
+    }
+
+    #[test]
+    fn a_cancel_by_the_keyboard_or_the_mouse_keeps_the_focus_to_give_back() {
+        let layout = desk();
+        let mut by_key = rectangle();
+        assert_eq!(
+            feed(
+                &mut by_key,
+                &layout,
+                [Input::Activated(true), Input::Key(Key::Escape)]
+            ),
+            vec![Effect::Cancelled { focus_lost: false }]
+        );
+        let mut by_click = rectangle();
+        assert_eq!(
+            feed(
+                &mut by_click,
+                &layout,
+                [Input::Activated(true), Input::RightUp]
+            ),
+            vec![Effect::Cancelled { focus_lost: false }]
         );
     }
 

@@ -4722,6 +4722,7 @@ dependencies = [
  "tex-mask",
  "tex-platform",
  "tex-reader",
+ "tex-snip",
  "toml",
 ]
 

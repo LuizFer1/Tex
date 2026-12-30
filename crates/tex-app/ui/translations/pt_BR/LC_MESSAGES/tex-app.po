@@ -1383,9 +1383,6 @@ msgstr "Tente outra palavra ou limpe o filtro com Esc."
 msgid "Screen capture"
 msgstr "Captura de tela"
 
-msgid "This capture will not be saved to the history"
-msgstr "Esta captura não será salva no histórico"
-
 msgid "esc cancels"
 msgstr "esc cancela"
 
@@ -1421,3 +1418,45 @@ msgstr "o monitor onde o Tex abriu"
 
 msgid "in one picture"
 msgstr "em uma imagem só"
+
+msgid "Rectangle · 1"
+msgstr "Retângulo · 1"
+
+msgid "Freeform · 2"
+msgstr "Forma livre · 2"
+
+msgid "Window · 3"
+msgstr "Janela · 3"
+
+msgid "Full screen · 4"
+msgstr "Tela inteira · 4"
+
+msgid "Close · Esc"
+msgstr "Fechar · Esc"
+
+msgid "Capture in 3 s"
+msgstr "Capturar em 3 s"
+
+msgid "Capture in 10 s"
+msgstr "Capturar em 10 s"
+
+msgid "3 s"
+msgstr "3 s"
+
+msgid "10 s"
+msgstr "10 s"
+
+msgid "Capturing in {} s"
+msgstr "Capturando em {} s"
+
+msgid "Click to edit"
+msgstr "Clique para editar"
+
+msgid "Uses Tex instead of the Windows tool"
+msgstr "Usa o Tex no lugar da ferramenta do Windows"
+
+msgid "Take screenshots with Win+Shift+S"
+msgstr "Tirar print com Win+Shift+S"
+
+msgid "Could not watch Win+Shift+S: {}"
+msgstr "Não foi possível monitorar o Win+Shift+S: {}"
