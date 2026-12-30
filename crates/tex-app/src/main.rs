@@ -7,6 +7,8 @@ mod capture_cmd;
 mod catalog;
 mod clipboard_client;
 mod cmd_match;
+mod editor;
+mod editor_client;
 mod favorites;
 mod frame;
 mod gen_cmd;
@@ -19,6 +21,7 @@ mod mask_cmd;
 mod mask_settings;
 mod meta_client;
 mod onboarding;
+mod passive;
 mod placement;
 mod random;
 mod reader;
@@ -29,6 +32,7 @@ mod settings;
 mod shortcut;
 #[cfg(debug_assertions)]
 mod snapshot;
+mod snip_client;
 mod store;
 mod store_client;
 mod sys_cmd;
@@ -210,7 +214,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
 
-    hud::select_backend()?;
+    passive::select_backend()?;
 
     let popup = Popup::new()?;
     let about = AboutWindow::new()?;
@@ -342,12 +346,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             });
         }
     }));
-    if with_app(|app| app.settings.winkey_active()) {
-        let on_press = winkey_handler(&windows, &client);
-        if with_app(|app| app.set_winkey(true, on_press)).is_err() {
-            with_app(|app| app.settings.general.windows_key = false);
-        }
-    }
+    let mut keys = with_app(|app| app.settings.clone());
+    keys_for(&mut keys, &windows, &client);
+    with_app(|app| app.settings = keys);
 
     wire_popup(&popup, &windows, &client);
     wire_settings(&settings_window, &windows, &client);
@@ -525,6 +526,31 @@ fn winkey_handler(windows: &Windows, client: &SearchClient) -> impl Fn() + Send 
     let windows = windows.clone();
     let client = client.clone();
     move || open_from_key(&windows, &client)
+}
+
+fn snip_handler() -> impl Fn() + Send + 'static {
+    || {
+        let _ = slint::invoke_from_event_loop(|| snip_client::start(false));
+    }
+}
+
+/// Starts the keyboard hook for the Windows key and the capture shortcut, the ones that are on.
+/// When it cannot start, the ones that were on are turned off in `settings`.
+fn keys_for(settings: &mut Settings, windows: &Windows, client: &SearchClient) {
+    let on_win = settings
+        .winkey_active()
+        .then(|| Box::new(winkey_handler(windows, client)) as Box<dyn Fn() + Send>);
+    let on_snip = settings
+        .snip_active()
+        .then(|| Box::new(snip_handler()) as Box<dyn Fn() + Send>);
+    if with_app(|app| app.set_keys(on_win, on_snip)).is_err() {
+        if settings.winkey_active() {
+            settings.general.windows_key = false;
+        }
+        if settings.snip_active() {
+            settings.general.capture_shortcut = false;
+        }
+    }
 }
 
 fn wire_popup(popup: &Popup, windows: &Windows, client: &SearchClient) {
@@ -1352,11 +1378,8 @@ fn apply_settings(
     old: &Settings,
     mut new: Settings,
 ) -> Settings {
-    if new.winkey_active() != old.winkey_active() {
-        let on_press = winkey_handler(windows, client);
-        if with_app(|app| app.set_winkey(new.winkey_active(), on_press)).is_err() {
-            new.general.windows_key = false;
-        }
+    if new.winkey_active() != old.winkey_active() || new.snip_active() != old.snip_active() {
+        keys_for(&mut new, windows, client);
     }
     with_app(|app| app.settings = new.clone());
     if new.general.language != old.general.language {
@@ -1384,7 +1407,6 @@ fn apply_settings(
     if new.clipboard != old.clipboard || new.general.onboarding_done != old.general.onboarding_done
     {
         clipboard_changed(windows);
-        capture::settings_changed();
     }
     if new.general.language != old.general.language {
         send_history(ClipboardCommand::Usage);
@@ -1404,10 +1426,11 @@ fn settings_edited(windows: &Windows, client: &SearchClient) {
     };
     let old = with_app(|app| app.settings.clone());
     let new = read_settings(&window, &old);
-    let requested = new.general.windows_key;
+    let requested = (new.general.windows_key, new.general.capture_shortcut);
     let applied = apply_settings(windows, client, &old, new);
-    if requested != old.general.windows_key {
+    if requested != (old.general.windows_key, old.general.capture_shortcut) {
         window.set_windows_key(applied.general.windows_key);
+        window.set_capture_shortcut(applied.general.capture_shortcut);
         window.set_winkey_error(with_app(|app| app.winkey_error.clone()).into());
     }
     sync_onboarding(windows, &old, &applied);
@@ -1521,6 +1544,12 @@ fn apply_design(
     let shadow = rgb(c.shadow);
     tokens.set_shadow(slint::Color::from_argb_u8(
         46,
+        shadow.red(),
+        shadow.green(),
+        shadow.blue(),
+    ));
+    tokens.set_dim(slint::Color::from_argb_u8(
+        122,
         shadow.red(),
         shadow.green(),
         shadow.blue(),
@@ -1715,6 +1744,15 @@ fn apply_theme(windows: &Windows) {
             motion,
         );
     });
+    editor_client::each(|editor| {
+        apply_design(
+            &editor.global::<Tokens>(),
+            &editor.global::<Artwork>(),
+            design,
+            dark,
+            motion,
+        );
+    });
 }
 
 fn apply_categories(popup: &Popup, settings: &Settings) {
@@ -1777,6 +1815,7 @@ fn fill_values(window: &SettingsWindow, settings: &Settings) {
         Animations::Off => 2,
     });
     window.set_windows_key(general.windows_key);
+    window.set_capture_shortcut(general.capture_shortcut);
     window.set_start_with_windows(general.start_with_windows);
     window.set_auto_update(general.auto_update);
     window.set_remote_images(general.remote_images);
@@ -1945,6 +1984,7 @@ fn read_settings(window: &SettingsWindow, current: &Settings) -> Settings {
         _ => Animations::Auto,
     };
     general.windows_key = window.get_windows_key();
+    general.capture_shortcut = window.get_capture_shortcut();
     general.start_with_windows = window.get_start_with_windows();
     general.auto_update = window.get_auto_update();
     general.remote_images = window.get_remote_images();
@@ -2273,6 +2313,20 @@ fn window_hwnd(window: &slint::Window) -> Option<isize> {
 
 fn popup_hwnd(popup: &Popup) -> Option<isize> {
     window_hwnd(popup.window())
+}
+
+/// The window that was in front before the popup or the history, when one of them has the focus:
+/// a capture started over them gives the foreground back there, not to them.
+fn tex_window_behind() -> Option<isize> {
+    let (windows, _) = REOPEN.with_borrow(Clone::clone)?;
+    let front = foreground_window();
+    if let Some(popup) = windows.popup.upgrade()
+        && popup_hwnd(&popup) == Some(front)
+    {
+        return Some(with_app(|app| app.previous_foreground));
+    }
+    let history = windows.history.upgrade()?;
+    (window_hwnd(history.window()) == Some(front)).then(|| with_app(|app| app.paste_target))
 }
 
 /// Clips a popup window to its "tex -" tab and body.
@@ -4463,7 +4517,7 @@ fn clipboard_event(windows: &Windows, event: ClipboardEvent) {
         return recent_texts(windows, texts);
     }
     if let ClipboardEvent::Screenshot(saved) = event {
-        return capture::tell_saved(saved);
+        return snip_client::saved(saved);
     }
     if let Some(settings) = windows.settings.upgrade() {
         match &event {

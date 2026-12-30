@@ -3,9 +3,9 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     LocalTime, SingleInstance, hud_style, local_time, lock_foreground, open_locked, open_path,
-    open_path_as_admin, primary_work_area, restore_foreground, reveal_in_folder, round_corners,
-    shape_round_window, shape_tabbed_window, system_animations, system_uses_dark_theme,
-    take_foreground, user_language, work_area_under_cursor,
+    open_path_as_admin, passive_style, primary_work_area, restore_foreground, reveal_in_folder,
+    round_corners, shape_round_window, shape_tabbed_window, system_animations,
+    system_uses_dark_theme, take_foreground, user_language, work_area_under_cursor,
 };
 #[cfg(windows)]
 mod clipboard;
@@ -25,7 +25,7 @@ pub use http::http_get;
 #[cfg(windows)]
 mod file;
 #[cfg(windows)]
-pub use file::pick_file;
+pub use file::{pick_file, pick_save};
 #[cfg(windows)]
 mod icon;
 #[cfg(windows)]
@@ -37,7 +37,13 @@ pub use folder::pick_folder;
 #[cfg(windows)]
 mod screen;
 #[cfg(windows)]
-pub use screen::{capture_all_monitors, capture_monitor, set_transitions, wait_for_compositor};
+pub use screen::{
+    capture_all_monitors, capture_monitor, monitor_frame, set_transitions, wait_for_compositor,
+};
+#[cfg(windows)]
+mod snip;
+#[cfg(windows)]
+pub use snip::{FrozenScreen, Offscreen, Shot, SnipColors, SnipEvent, SnipMode, SnipOverlay};
 #[cfg(windows)]
 mod store;
 #[cfg(windows)]
@@ -50,12 +56,13 @@ pub use system::{BinInfo, SystemAction, hibernate_allowed, recycle_bin, run_syst
 mod window;
 #[cfg(windows)]
 pub use window::{
-    WindowInfo, maximize_window, monitors, place_window, restore_window, window_info,
+    WindowInfo, maximize_window, monitors, place_window, restore_window, visible_windows,
+    window_info,
 };
 #[cfg(windows)]
 mod winkey;
 #[cfg(windows)]
-pub use winkey::{WinKeyHook, catch_windows_key};
+pub use winkey::{KeyActions, WinKeyHook, catch_windows_key, stop_raw_keyboard};
 
 #[cfg(windows)]
 mod save;
@@ -86,11 +93,4 @@ impl WorkArea {
     }
 }
 
-/// A rectangle in physical pixels: top-left corner and size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-}
+pub use tex_snip::Rect;

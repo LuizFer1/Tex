@@ -455,7 +455,7 @@ fn key_input(key: u16, flags: u32) -> INPUT {
                 wScan: 0,
                 dwFlags: flags,
                 time: 0,
-                dwExtraInfo: 0,
+                dwExtraInfo: crate::winkey::OWN_INPUT,
             },
         },
     }

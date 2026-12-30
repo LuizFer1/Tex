@@ -18,6 +18,7 @@ tex-reader.workspace = true
 tex-calc.workspace = true
 tex-mask.workspace = true
 tex-index.workspace = true
+tex-snip.workspace = true
 global-hotkey.workspace = true
 slint.workspace = true
 serde.workspace = true

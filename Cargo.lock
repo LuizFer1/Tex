@@ -4704,7 +4704,7 @@ dependencies = [
 
 [[package]]
 name = "tex-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "ed25519-dalek",
  "embed-resource",
@@ -4722,12 +4722,13 @@ dependencies = [
  "tex-mask",
  "tex-platform",
  "tex-reader",
+ "tex-snip",
  "toml",
 ]
 
 [[package]]
 name = "tex-calc"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "jiff",
  "tex-index",
@@ -4735,7 +4736,7 @@ dependencies = [
 
 [[package]]
 name = "tex-clipboard"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chacha20poly1305",
  "png",
@@ -4745,14 +4746,14 @@ dependencies = [
 
 [[package]]
 name = "tex-index"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "unicode-normalization",
 ]
 
 [[package]]
 name = "tex-indexer"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "tex-index",
  "tex-ipc",
@@ -4762,7 +4763,7 @@ dependencies = [
 
 [[package]]
 name = "tex-ipc"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "postcard",
  "serde",
@@ -4770,7 +4771,7 @@ dependencies = [
 
 [[package]]
 name = "tex-mask"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "regex-syntax",
  "tex-index",
@@ -4778,15 +4779,16 @@ dependencies = [
 
 [[package]]
 name = "tex-platform"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
+ "tex-snip",
  "windows",
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "tex-reader"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "image",
  "libc",
@@ -4795,6 +4797,10 @@ dependencies = [
  "toml",
  "windows-sys 0.59.0",
 ]
+
+[[package]]
+name = "tex-snip"
+version = "1.2.0"
 
 [[package]]
 name = "text-size"

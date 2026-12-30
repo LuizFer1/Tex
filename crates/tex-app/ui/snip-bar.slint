@@ -1,0 +1,260 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons } from "kit/kit.slint";
+
+/// One button of the capture bar. `label` is its name and key, shown under the row while the
+/// pointer is on it and read by screen readers.
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> wide;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: root.wide ? 40px : 32px;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: root.active ? Tokens.highlight-row : touch.has-hover ? Tokens.paper-2 : transparent;
+    animate background {
+        duration: Tokens.motion-fast;
+        easing: cubic-bezier(0.2, 0, 0, 1);
+    }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            if root.text == "": Icon {
+                width: 18px;
+                height: 18px;
+                source: root.icon;
+                tint: Tokens.ink;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                font-size: Tokens.size-button;
+                font-weight: 600;
+                color: Tokens.ink;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Separator inherits Rectangle {
+    width: 9px;
+    height: 32px;
+
+    Rectangle {
+        x: 4px;
+        y: 6px;
+        width: 1px;
+        height: 20px;
+        background: Tokens.border;
+    }
+}
+
+/// The bar over the frozen screen: the modes, the full screen, the delays and the close button,
+/// with the name and key of the button under the pointer on a line below. It never takes the
+/// focus; Rust places it on the monitor of the cursor and styles it.
+export component SnipBar inherits Window {
+    title: "Tex";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Tokens.ui-font;
+    width: root.bar-width;
+    height: root.bar-height;
+
+    // 0 rectangle, 1 freeform, 2 window: the mode a click on the screen takes.
+    in-out property <int> mode: 0;
+    out property <length> bar-width: 8px + 326px + 8px;
+    out property <length> bar-height: 6px + 32px + 2px + 18px + 6px;
+    out property <length> corner: Tokens.radius-window;
+
+    callback mode-picked(int);
+    callback full-screen-picked();
+    callback delay-picked(int);
+    callback cancel-picked();
+
+    property <string> current-label: root.mode == 0 ? @tr("Rectangle · 1") : root.mode == 1 ? @tr("Freeform · 2") : @tr("Window · 3");
+    property <string> hint: mode-rectangle.hovered ? mode-rectangle.label : mode-freeform.hovered ? mode-freeform.label : mode-window.hovered ? mode-window.label : full-screen.hovered ? full-screen.label : delay-3.hovered ? delay-3.label : delay-10.hovered ? delay-10.label : cancel.hovered ? cancel.label : root.current-label;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Tokens.paper;
+        border-width: Tokens.border-control;
+        border-color: Tokens.border;
+        border-radius: root.corner;
+
+        VerticalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                height: 32px;
+                spacing: 4px;
+
+                mode-rectangle := BarButton {
+                    icon: Icons.snip-rectangle;
+                    label: @tr("Rectangle · 1");
+                    active: root.mode == 0;
+                    clicked => {
+                        root.mode = 0;
+                        root.mode-picked(0);
+                    }
+                }
+                mode-freeform := BarButton {
+                    icon: Icons.snip-lasso;
+                    label: @tr("Freeform · 2");
+                    active: root.mode == 1;
+                    clicked => {
+                        root.mode = 1;
+                        root.mode-picked(1);
+                    }
+                }
+                mode-window := BarButton {
+                    icon: Icons.app;
+                    label: @tr("Window · 3");
+                    active: root.mode == 2;
+                    clicked => {
+                        root.mode = 2;
+                        root.mode-picked(2);
+                    }
+                }
+                full-screen := BarButton {
+                    icon: Icons.monitor;
+                    label: @tr("Full screen · 4");
+                    clicked => {
+                        root.full-screen-picked();
+                    }
+                }
+                Separator {}
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+
+                    Icon {
+                        x: 7px;
+                        y: 7px;
+                        width: 18px;
+                        height: 18px;
+                        source: Icons.snip-timer;
+                        tint: Tokens.muted;
+                    }
+                }
+                delay-3 := BarButton {
+                    text: @tr("3 s");
+                    label: @tr("Capture in 3 s");
+                    wide: true;
+                    clicked => {
+                        root.delay-picked(3);
+                    }
+                }
+                delay-10 := BarButton {
+                    text: @tr("10 s");
+                    label: @tr("Capture in 10 s");
+                    wide: true;
+                    clicked => {
+                        root.delay-picked(10);
+                    }
+                }
+                Separator {}
+                cancel := BarButton {
+                    icon: Icons.close;
+                    label: @tr("Close · Esc");
+                    clicked => {
+                        root.cancel-picked();
+                    }
+                }
+            }
+
+            Text {
+                height: 18px;
+                text: root.hint;
+                font-size: Tokens.size-desc;
+                font-weight: 500;
+                color: Tokens.muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+/// The seconds left before the frozen screen opens. Its timer runs only while seconds are left,
+/// and `finished` says the count is over; Rust hides and drops it.
+export component SnipCountdown inherits Window {
+    title: "Tex";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Tokens.ui-font;
+    width: root.pill-width;
+    height: 36px;
+
+    in-out property <int> seconds: 3;
+    out property <length> pill-width: 16px + 16px + 16px + 8px + label.preferred-width;
+    callback finished();
+
+    Timer {
+        running: root.seconds > 0;
+        interval: 1s;
+        triggered => {
+            root.seconds -= 1;
+            if root.seconds == 0 {
+                root.finished();
+            }
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Tokens.ink;
+        border-radius: self.height / 2;
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.snip-timer;
+                    tint: Tokens.paper;
+                }
+            }
+            label := Text {
+                text: @tr("Capturing in {} s", root.seconds);
+                font-size: Tokens.size-label;
+                font-weight: 600;
+                color: Tokens.paper;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

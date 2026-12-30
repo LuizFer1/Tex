@@ -72,7 +72,8 @@ fn capture(frame: Rect) -> io::Result<Vec<u8>> {
     dib
 }
 
-fn monitor_frame(area: &WorkArea) -> io::Result<Rect> {
+/// The whole monitor that `area` belongs to, taskbar included, in screen coordinates.
+pub fn monitor_frame(area: &WorkArea) -> io::Result<Rect> {
     let middle = POINT {
         x: area.x + (area.width / 2) as i32,
         y: area.y + (area.height / 2) as i32,

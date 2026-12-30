@@ -1,0 +1,143 @@
+import { Tokens } from "theme.slint";
+import { Icon, Icons } from "kit/kit.slint";
+
+/// The picture just copied, in the corner of the monitor, without the focus. A click on it opens
+/// the editor, its X closes it, and five seconds later it goes away unless the pointer is on it.
+export component SnipPreview inherits Window {
+    title: "Tex";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Tokens.ui-font;
+    width: root.card-width;
+    height: root.card-height;
+
+    in property <image> picture;
+    in property <bool> not-saved;
+    out property <length> card-width: 280px;
+    out property <length> card-height: 202px;
+    out property <length> corner: Tokens.radius-window;
+
+    callback clicked();
+    callback closed();
+    callback expired();
+
+    Timer {
+        running: !touch.has-hover && !close-touch.has-hover;
+        interval: 5s;
+        triggered => {
+            root.expired();
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Tokens.paper;
+        border-radius: root.corner;
+        clip: true;
+
+        touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: @tr("Click to edit");
+            accessible-action-default => {
+                root.clicked();
+            }
+            clicked => {
+                root.clicked();
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 158px;
+            background: Tokens.paper-2;
+
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.picture;
+                image-fit: contain;
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 158px;
+            width: 100%;
+            height: 44px;
+            background: Tokens.paper;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 6px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        width: 16px;
+                        height: 16px;
+                        source: root.not-saved ? Icons.warning : Icons.check;
+                        tint: root.not-saved ? Tokens.warn-text : Tokens.type-app;
+                    }
+                }
+                Text {
+                    text: root.not-saved ? @tr("Image copied, not saved to the history") : @tr("Image copied");
+                    font-size: Tokens.size-label;
+                    font-weight: 600;
+                    color: Tokens.ink;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-alignment: left;
+                    horizontal-stretch: 1;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    close := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: Tokens.radius-control;
+                        background: close-touch.has-hover ? Tokens.paper-2 : transparent;
+                        accessible-role: button;
+                        accessible-label: @tr("Close");
+                        accessible-action-default => {
+                            root.closed();
+                        }
+
+                        Icon {
+                            x: 7px;
+                            y: 7px;
+                            width: 14px;
+                            height: 14px;
+                            source: Icons.close;
+                            tint: Tokens.ink;
+                        }
+                        close-touch := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.closed();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+        border-width: Tokens.border-control;
+        border-color: Tokens.border;
+        border-radius: root.corner;
+    }
+}

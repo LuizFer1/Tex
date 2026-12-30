@@ -13,8 +13,11 @@ use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tex_clipboard::{Rgba, encode_png};
 use tex_platform::{BinInfo, LocalTime};
+use tex_snip::{Picture, Rect};
 
 use crate::catalog::Available;
+use crate::editor::Tool;
+use crate::editor_client;
 use crate::favorites::Favorite;
 use crate::history::{day_starts_through, size_parts, when_parts};
 use crate::placement::{HISTORY_WIDTH, POPUP_WIDTH};
@@ -27,7 +30,8 @@ use crate::shortcut::Shortcut;
 use crate::theme::{self, Design};
 use crate::{
     Artwork, CatalogOpen, DriveRow, HistoryRow, HistoryWindow, HudWindow, KitPreview, MaskCard,
-    MaskRow, Popup, ResultRow, SettingsWindow, Tokens, actions, app, gen_cmd, hud, mask_cmd,
+    MaskRow, Popup, ResultRow, SettingsWindow, SnipBar, SnipCountdown, SnipEditor, SnipPreview,
+    Tokens, actions, app, gen_cmd, hud, mask_cmd, rgba_image,
 };
 
 const HISTORY_HEIGHT: f32 = 560.0;
@@ -56,17 +60,27 @@ impl Platform for Capture {
     }
 }
 
-/// The corner radii and tab measures a popup window is cut with, in physical pixels.
+/// The shape a window is cut with, in physical pixels: a popup's tab above a rounded body, or the
+/// rounded corners `shape_round_window` gives a plain window.
 #[derive(Clone, Copy)]
-struct Cut {
-    tab_width: i32,
-    tab_height: i32,
-    tab_radius: i32,
-    body_radius: i32,
+enum Cut {
+    Tabbed {
+        tab_width: i32,
+        tab_height: i32,
+        tab_radius: i32,
+        body_radius: i32,
+    },
+    Round {
+        radius: i32,
+    },
 }
 
-/// The tab size and the two radii of a popup's cut, in logical pixels.
-type CutSize = (f32, f32, f32, f32);
+/// The same cut in logical pixels: a popup's tab size and radii, or a plain window's radius.
+#[derive(Clone, Copy)]
+enum CutSize {
+    Tabbed(f32, f32, f32, f32),
+    Round(f32),
+}
 
 type Screen = fn(&Design, bool) -> Result<Frame, Box<dyn Error>>;
 
@@ -81,12 +95,18 @@ struct Frame {
 /// (rounded by `body_radius`, with a square top-left corner) joined to the tab above its
 /// left side (rounded by `tab_radius`).
 fn inside_region(x: i32, y: i32, width: i32, height: i32, cut: &Cut) -> bool {
-    let Cut {
+    if let Cut::Round { radius } = *cut {
+        return rounded(x, y, 0, 0, width + 1, height + 1, radius);
+    }
+    let Cut::Tabbed {
         tab_width,
         tab_height,
         tab_radius,
         body_radius,
-    } = *cut;
+    } = *cut
+    else {
+        return false;
+    };
     let body = rounded(x, y, 0, tab_height, width + 1, height + 1, body_radius);
     let corner = x < body_radius + 1 && y >= tab_height && y < tab_height + body_radius + 1;
     let tab = rounded(
@@ -151,11 +171,8 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
         ("hud", |design, dark| {
             hud_screen(design, dark, hud::Message::Copied)
         }),
-        ("hud-nao-sera-salva", |design, dark| {
-            hud_screen(design, dark, hud::Message::WillNotSave)
-        }),
-        ("hud-nao-salva", |design, dark| {
-            hud_screen(design, dark, hud::Message::ImageNotSaved)
+        ("hud-captura-falhou", |design, dark| {
+            hud_screen(design, dark, hud::Message::CaptureFailed)
         }),
         ("config-geral", |design, dark| {
             settings_screen(design, dark, 0)
@@ -217,6 +234,35 @@ pub fn run(folder: &Path) -> Result<(), Box<dyn Error>> {
                 let path = folder.join(file);
                 std::fs::write(&path, encode_png(&straight(&frame)))?;
                 println!("{}", path.display());
+            }
+        }
+    }
+    let capture_screens: &[(&str, Screen)] = &[
+        ("captura-barra", bar_screen),
+        ("captura-contagem", countdown_screen),
+        ("captura-miniatura", preview_screen),
+        ("captura-miniatura-nao-salva", preview_not_saved_screen),
+        ("editor", editor_screen),
+        ("editor-recorte", editor_crop_screen),
+        ("editor-fechar", editor_asking_screen),
+        ("editor-min", editor_min_screen),
+        ("editor-recorte-min", editor_crop_min_screen),
+    ];
+    for (language, suffix) in [(Language::PtBr, ""), (Language::En, "-en")] {
+        app::apply_language(language);
+        for design in theme::DESIGNS {
+            for dark in [false, true] {
+                for (name, build) in capture_screens {
+                    let frame = build(design, dark)?;
+                    let file = format!(
+                        "{}-{}-{name}{suffix}.png",
+                        design.id,
+                        if dark { "escuro" } else { "claro" }
+                    );
+                    let path = folder.join(file);
+                    std::fs::write(&path, encode_png(&straight(&frame)))?;
+                    println!("{}", path.display());
+                }
             }
         }
     }
@@ -308,11 +354,16 @@ fn render<C: ComponentHandle>(
         });
     }
     let scale = ui.window().scale_factor();
-    let cut = cut.map(|(tab_width, tab_height, tab_radius, body_radius)| Cut {
-        tab_width: crate::placement::physical(tab_width, scale),
-        tab_height: crate::placement::physical(tab_height, scale),
-        tab_radius: crate::placement::physical(tab_radius, scale),
-        body_radius: crate::placement::physical(body_radius, scale),
+    let cut = cut.map(|size| match size {
+        CutSize::Tabbed(tab_width, tab_height, tab_radius, body_radius) => Cut::Tabbed {
+            tab_width: crate::placement::physical(tab_width, scale),
+            tab_height: crate::placement::physical(tab_height, scale),
+            tab_radius: crate::placement::physical(tab_radius, scale),
+            body_radius: crate::placement::physical(body_radius, scale),
+        },
+        CutSize::Round(radius) => Cut::Round {
+            radius: crate::placement::physical(radius, scale),
+        },
     });
     ui.hide()?;
     Ok(Frame {
@@ -325,7 +376,7 @@ fn render<C: ComponentHandle>(
 
 fn popup_frame(popup: &Popup, design: &Design) -> Result<Frame, Box<dyn Error>> {
     let (tab_radius, body_radius) = design.cut_radii();
-    let cut = (
+    let cut = CutSize::Tabbed(
         popup.get_tab_width(),
         popup.get_tab_height(),
         tab_radius,
@@ -934,7 +985,7 @@ fn history_window(design: &Design, dark: bool) -> Result<HistoryWindow, Box<dyn 
 
 fn history_frame(window: &HistoryWindow, design: &Design) -> Result<Frame, Box<dyn Error>> {
     let (tab_radius, body_radius) = design.cut_radii();
-    let cut = (
+    let cut = CutSize::Tabbed(
         window.get_tab_width(),
         window.get_tab_height(),
         tab_radius,
@@ -1018,6 +1069,215 @@ fn hud_screen(design: &Design, dark: bool, message: hud::Message) -> Result<Fram
         NO_MOTION,
     );
     render(&hud, || (hud.get_pill_width(), 36.0), None)
+}
+
+fn bar_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let bar = SnipBar::new()?;
+    bar.set_mode(0);
+    crate::apply_design(
+        &bar.global::<Tokens>(),
+        &bar.global::<Artwork>(),
+        design,
+        dark,
+        NO_MOTION,
+    );
+    render(
+        &bar,
+        || (bar.get_bar_width(), bar.get_bar_height()),
+        Some(CutSize::Round(bar.get_corner())),
+    )
+}
+
+fn countdown_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    let countdown = SnipCountdown::new()?;
+    countdown.set_seconds(3);
+    crate::apply_design(
+        &countdown.global::<Tokens>(),
+        &countdown.global::<Artwork>(),
+        design,
+        dark,
+        NO_MOTION,
+    );
+    render(
+        &countdown,
+        || (countdown.get_pill_width(), 36.0),
+        Some(CutSize::Round(18.0)),
+    )
+}
+
+fn preview_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    preview_with(design, dark, false)
+}
+
+fn preview_not_saved_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    preview_with(design, dark, true)
+}
+
+fn preview_with(design: &Design, dark: bool, not_saved: bool) -> Result<Frame, Box<dyn Error>> {
+    let preview = SnipPreview::new()?;
+    preview.set_picture(rgba_image(&fabricated_picture()));
+    preview.set_not_saved(not_saved);
+    crate::apply_design(
+        &preview.global::<Tokens>(),
+        &preview.global::<Artwork>(),
+        design,
+        dark,
+        NO_MOTION,
+    );
+    render(
+        &preview,
+        || (preview.get_card_width(), preview.get_card_height()),
+        Some(CutSize::Round(preview.get_corner())),
+    )
+}
+
+/// A made-up screen for the preview: a desktop, a window with a title bar and a few lines of text.
+fn fabricated_picture() -> Rgba {
+    let (width, height) = (560u32, 315u32);
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let inside = (60..470).contains(&x) && (48..270).contains(&y);
+            let title = inside && y < 84;
+            let line = inside && y >= 104 && (y - 104) % 26 < 8 && (92..430).contains(&x);
+            let rgb = if title {
+                [0x2e, 0x9e, 0x3f]
+            } else if line {
+                [0x7a, 0x6a, 0x48]
+            } else if inside {
+                [0xff, 0xfa, 0xec]
+            } else {
+                let shade = (x * 255 / width) as u8;
+                [
+                    0x5d_u8.saturating_add(shade / 4),
+                    0x8f,
+                    0xc9_u8.saturating_sub(shade / 3),
+                ]
+            };
+            pixels.extend([rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+    Rgba {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// A made-up screen for the editor: a desktop with a window of text, and a transparent corner
+/// the way a freeform capture leaves it.
+fn editor_picture() -> Picture {
+    let (width, height) = (1120u32, 700u32);
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let window = (120..1000).contains(&x) && (70..630).contains(&y);
+            let title = window && y < 112;
+            let line = window && y >= 150 && (y - 150) % 34 < 12 && (150..900).contains(&x);
+            let transparent = x < 90 && y > 520;
+            let rgb = if title {
+                [0x2e, 0x9e, 0x3f]
+            } else if line {
+                [0x7a, 0x6a, 0x48]
+            } else if window {
+                [0xff, 0xfa, 0xec]
+            } else {
+                let shade = (x * 255 / width) as u8;
+                [
+                    0x5d_u8.saturating_add(shade / 4),
+                    0x8f,
+                    0xc9_u8.saturating_sub(shade / 3),
+                ]
+            };
+            let alpha = if transparent { 0 } else { 255 };
+            pixels.extend([rgb[0], rgb[1], rgb[2], alpha]);
+        }
+    }
+    Picture {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// The editor with a picture, some ink drawn with the real sketch, and `setup` applied, shown at
+/// `size` logical pixels.
+fn editor_with(
+    design: &Design,
+    dark: bool,
+    size: (f32, f32),
+    setup: impl FnOnce(&mut editor_client::Editor),
+) -> Result<Frame, Box<dyn Error>> {
+    let window = SnipEditor::new()?;
+    crate::apply_design(
+        &window.global::<Tokens>(),
+        &window.global::<Artwork>(),
+        design,
+        dark,
+        NO_MOTION,
+    );
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(size.0, size.1));
+    window.show()?;
+    slint::platform::update_timers_and_animations();
+    let mut editor = editor_client::Editor::new(window.clone_strong(), editor_picture(), 1.0);
+    editor.ink_stroke(
+        Tool::Highlighter,
+        &[(170.0, 162.0), (420.0, 168.0), (880.0, 160.0)],
+    );
+    editor.ink_stroke(
+        Tool::Pen,
+        &[
+            (220.0, 260.0),
+            (300.0, 330.0),
+            (380.0, 250.0),
+            (470.0, 340.0),
+            (560.0, 262.0),
+        ],
+    );
+    editor.ink_stroke(Tool::Pen, &[(640.0, 420.0), (760.0, 520.0)]);
+    setup(&mut editor);
+    editor_client::apply(&window, &editor.controls(), None);
+    render(&window, || size, None)?;
+    editor.resize((window.get_area_width(), window.get_area_height()), 1.0);
+    let image = editor.paint();
+    editor_client::apply(&window, &editor.controls(), image);
+    render(&window, || size, None)
+}
+
+fn editor_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |_| {})
+}
+
+fn editor_crop_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |editor| {
+        editor.show_crop(Rect {
+            x: 180,
+            y: 120,
+            w: 760,
+            h: 440,
+        });
+    })
+}
+
+fn editor_asking_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (1000.0, 700.0), |editor| editor.ask_close())
+}
+
+fn editor_min_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (720.0, 480.0), |_| {})
+}
+
+fn editor_crop_min_screen(design: &Design, dark: bool) -> Result<Frame, Box<dyn Error>> {
+    editor_with(design, dark, (720.0, 480.0), |editor| {
+        editor.show_crop(Rect {
+            x: 120,
+            y: 90,
+            w: 560,
+            h: 300,
+        });
+    })
 }
 
 fn settings_screen(design: &Design, dark: bool, tab: i32) -> Result<Frame, Box<dyn Error>> {
@@ -1126,13 +1386,24 @@ mod tests {
     }
 
     fn inside_with(x: i32, y: i32, tab_radius: i32, body_radius: i32) -> bool {
-        let cut = Cut {
+        let cut = Cut::Tabbed {
             tab_width: TAB_W,
             tab_height: TAB_H,
             tab_radius,
             body_radius,
         };
         inside_region(x, y, W, H, &cut)
+    }
+
+    #[test]
+    fn a_plain_window_is_cut_to_its_rounded_corners() {
+        let cut = Cut::Round { radius: 8 };
+        assert!(!inside_region(0, 0, W, H, &cut));
+        assert!(!inside_region(1, 1, W, H, &cut));
+        assert!(inside_region(3, 3, W, H, &cut));
+        assert!(inside_region(W / 2, 0, W, H, &cut));
+        assert!(inside_region(0, H / 2, W, H, &cut));
+        assert!(!inside_region(W - 1, H - 1, W, H, &cut));
     }
 
     #[test]

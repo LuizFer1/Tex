@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use global_hotkey::GlobalHotKeyManager;
 use global_hotkey::hotkey::HotKey;
 use slint::language::ColorScheme;
-use tex_platform::{Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language};
+use tex_platform::{
+    KeyActions, Rect, WinKeyHook, WindowInfo, system_uses_dark_theme, user_language,
+};
 
 use crate::clipboard_client::ClientSettings;
 use crate::favorites::{self, Favorites, Shown};
@@ -52,8 +54,6 @@ pub struct AppState {
     pub mask_seed: Option<String>,
     /// The work area the popup or the history last opened on, where the copy notice goes.
     pub hud_area: Option<tex_platform::WorkArea>,
-    /// Whether the user already read that region captures are not saved, since they last were.
-    pub capture_warned: bool,
     pub mask_seed_text: Option<String>,
     pub gen_cache: Option<(crate::gen_cmd::Key, Vec<String>)>,
     hotkeys: GlobalHotKeyManager,
@@ -124,7 +124,6 @@ impl AppState {
             mask_copy: None,
             mask_seed: None,
             hud_area: None,
-            capture_warned: false,
             mask_seed_text: None,
             gen_cache: None,
             hotkeys,
@@ -253,17 +252,20 @@ impl AppState {
         self.history_hotkey.is_some_and(|hotkey| hotkey.id() == id)
     }
 
-    pub fn set_winkey(
+    /// Starts the keyboard hook that serves the Windows key and the capture shortcut, or stops
+    /// it when both are `None`. One hook serves both, so it is made again whenever either changes.
+    pub fn set_keys(
         &mut self,
-        on: bool,
-        on_press: impl Fn() + Send + 'static,
+        on_win: Option<Box<dyn Fn() + Send>>,
+        on_snip: Option<Box<dyn Fn() + Send>>,
     ) -> Result<(), String> {
         self.winkey = None;
-        if !on {
-            self.winkey_error.clear();
+        self.winkey_error.clear();
+        if on_win.is_none() && on_snip.is_none() {
             return Ok(());
         }
-        match WinKeyHook::start(on_press) {
+        let actions = KeyActions { on_win, on_snip };
+        match WinKeyHook::start(actions) {
             Ok(hook) => {
                 self.winkey = Some(hook);
                 self.winkey_error.clear();

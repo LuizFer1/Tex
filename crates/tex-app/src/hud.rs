@@ -1,47 +1,22 @@
-use std::cell::{Cell, RefCell};
-use std::time::Duration;
+use std::cell::RefCell;
 
-use slint::language::ColorScheme;
-use slint::winit_030::winit::window::WindowLevel;
-use slint::{ComponentHandle, PhysicalPosition, PlatformError, Timer, TimerMode};
+use slint::{ComponentHandle, PhysicalPosition, PlatformError, Timer};
 use tex_platform::{WorkArea, hud_style, primary_work_area, shape_round_window};
 
-use crate::app::{self, with_app};
+use crate::app::with_app;
+use crate::passive;
 use crate::placement::{hud_origin, physical};
 use crate::{Artwork, HudWindow, Tokens};
 
 const HEIGHT: f32 = 36.0;
-const POLL: Duration = Duration::from_millis(10);
-const MAX_POLLS: u32 = 20;
 
 thread_local! {
-    static CREATING: Cell<bool> = const { Cell::new(false) };
     static HUD: RefCell<Option<HudWindow>> = const { RefCell::new(None) };
     static POLLER: Timer = Timer::default();
 }
 
-/// Picks the winit backend. A window made while [`create`] runs is created inactive, which is
-/// the only way winit lets a window appear without taking the focus.
-pub fn select_backend() -> Result<(), PlatformError> {
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .with_winit_window_attributes_hook(|attributes| {
-            if CREATING.get() {
-                attributes
-                    .with_active(false)
-                    .with_window_level(WindowLevel::AlwaysOnTop)
-            } else {
-                attributes
-            }
-        })
-        .select()
-}
-
 pub fn create() -> Result<(), PlatformError> {
-    CREATING.set(true);
-    let hud = HudWindow::new();
-    CREATING.set(false);
-    let hud = hud?;
+    let hud = passive::create(HudWindow::new)?;
     hud.on_expired(hide);
     HUD.with_borrow_mut(|slot| *slot = Some(hud));
     Ok(())
@@ -52,14 +27,13 @@ pub fn create() -> Result<(), PlatformError> {
 pub enum Message {
     Copied = 0,
     ImageCopied = 1,
-    ImageNotSaved = 2,
-    WillNotSave = 3,
+    CaptureFailed = 2,
 }
 
 impl Message {
-    /// Whether it shows even with the copy notices off: it tells of something missing.
+    /// Whether it shows even with the copy notices off: it tells of something that did not happen.
     fn is_warning(self) -> bool {
-        matches!(self, Message::ImageNotSaved | Message::WillNotSave)
+        matches!(self, Message::CaptureFailed)
     }
 }
 
@@ -86,20 +60,11 @@ pub fn show(message: Message) {
             return;
         }
         if !settle(hud, &area) {
-            let tries = Cell::new(1);
-            POLLER.with(|timer| {
-                timer.start(TimerMode::Repeated, POLL, move || {
-                    tries.set(tries.get() + 1);
-                    let done =
-                        HUD.with_borrow(|slot| slot.as_ref().is_none_or(|hud| settle(hud, &area)));
-                    if done || tries.get() >= MAX_POLLS {
-                        POLLER.with(Timer::stop);
-                        if !done {
-                            hide();
-                        }
-                    }
-                });
-            });
+            passive::settle(
+                &POLLER,
+                move || HUD.with_borrow(|slot| slot.as_ref().is_none_or(|hud| settle(hud, &area))),
+                hide,
+            );
         }
     });
 }
@@ -113,6 +78,11 @@ pub fn hide() {
             let _ = hud.hide();
         }
     });
+}
+
+/// Whether the pill is on the screen.
+pub fn visible() -> bool {
+    HUD.with_borrow(|slot| slot.as_ref().is_some_and(|hud| hud.window().is_visible()))
 }
 
 /// Styles the window once it has a handle, then starts its life. `false` while it has none.
@@ -137,16 +107,7 @@ fn place(hud: &HudWindow, area: &WorkArea, width: i32, height: i32) {
 }
 
 fn apply_theme(hud: &HudWindow) {
-    let scheme = app::color_scheme(with_app(|app| {
-        app.theme_preview.unwrap_or(app.settings.general.theme)
-    }));
-    crate::apply_design(
-        &hud.global::<Tokens>(),
-        &hud.global::<Artwork>(),
-        crate::active_design(),
-        scheme == ColorScheme::Dark,
-        crate::active_motion(),
-    );
+    passive::apply_theme(&hud.global::<Tokens>(), &hud.global::<Artwork>());
 }
 
 #[cfg(test)]
@@ -154,10 +115,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_warnings_show_with_the_copy_notices_off() {
+    fn only_a_failed_capture_shows_with_the_copy_notices_off() {
         assert!(!Message::Copied.is_warning());
         assert!(!Message::ImageCopied.is_warning());
-        assert!(Message::ImageNotSaved.is_warning());
-        assert!(Message::WillNotSave.is_warning());
+        assert!(Message::CaptureFailed.is_warning());
     }
 }
