@@ -29,19 +29,20 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_ESCAPE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, HCURSOR,
-    HTCLIENT, IDC_ARROW, IDC_CROSS, LoadCursorW, PostMessageW, RegisterClassW, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNA, SWP_NOZORDER,
-    SetCursor, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WA_INACTIVE, WINDOWPOS,
-    WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowThreadProcessId, HCURSOR, HTCLIENT, IDC_ARROW,
+    IDC_CROSS, LoadCursorW, PostMessageW, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNA, SWP_NOZORDER, SetCursor,
+    SetWindowLongPtrW, ShowWindow, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CAPTURECHANGED,
+    WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 const CLASS_NAME: &str = "TexSnipOverlay";
 const SAMPLE: i32 = 2;
 const REPEAT_BIT: isize = 1 << 30;
-/// Posted to the overlay when a passive window of Tex took the activation from it.
+/// Posted to the overlay to take the foreground again: a passive window of Tex took it, or the
+/// first try failed.
 const WM_TAKE_BACK: u32 = WM_APP + 1;
 
 /// Which part of the screen the next click takes.
@@ -180,7 +181,9 @@ impl SnipOverlay {
             ShowWindow(hwnd, SW_SHOWNA);
             UpdateWindow(hwnd);
         }
-        crate::take_foreground(hwnd as isize);
+        if !crate::take_foreground(hwnd as isize) {
+            unsafe { PostMessageW(hwnd, WM_TAKE_BACK, 0, 0) };
+        }
         if let Some(window) = window_of(hwnd) {
             window.overlay.borrow_mut().opened = true;
         }
@@ -1244,8 +1247,7 @@ unsafe extern "system" fn window_proc(
             }
         }
         WM_TAKE_BACK => {
-            unsafe { SetForegroundWindow(hwnd) };
-            if unsafe { GetForegroundWindow() } != hwnd {
+            if !crate::take_foreground(hwnd as isize) {
                 dispatch(hwnd, &window, Input::Activated(false));
             }
             return 0;
