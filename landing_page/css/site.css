@@ -208,7 +208,7 @@ section{position:relative;padding:clamp(80px,10cqi,136px) 0}
 .nap{background:var(--bg-2)}
 .nap .wrap{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(24px,6cqi,96px);align-items:center}
 .nap img{width:clamp(200px,28cqi,360px);height:auto}
-.figures{display:flex;flex-wrap:wrap;gap:24px 56px;margin:32px 0 24px}
+.figures{display:grid;grid-template-columns:repeat(2,max-content);gap:24px clamp(24px,4cqi,56px);margin:32px 0 24px}
 .figures dt{color:var(--ink-2)}
 .figures dd{font-weight:600;font-size:clamp(48px,6cqi,76px);line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .figures div{display:flex;flex-direction:column-reverse;gap:8px}
