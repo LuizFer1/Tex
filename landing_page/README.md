@@ -10,7 +10,7 @@ Troque no `index.html`:
 
 - a versão e o tamanho do instalador, em `.fine`, a cada versão;
 - o endereço em `og:url` e `og:image`, se o domínio mudar;
-- `37 MB`, `0%` e `138 MB` se medir de novo em outra máquina.
+- `222 MB`, `67 MB`, `155 MB` e `0%`, na seção `.nap`, se medir de novo em outra máquina: são o working set dos dois processos (o app e o serviço de busca), a soma deles e o uso do processador com o Tex parado.
 
 O navegador guarda só o tema (`tex-theme`) e o idioma (`tex-lang`). O aviso de copyright do rodapé fica igual nas duas línguas.
 
